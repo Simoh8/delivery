@@ -1,6 +1,7 @@
 class AppConstants {
   // Base URL
-  static const String baseUrl = "http://192.168.1.101:8000/";
+  //static const String baseUrl = "http://192.168.1.101:8010/";
+  static const String baseUrl = "http://192.168.100.30:8010/";
   static const String loginEndpoint = 'api/method/ledgerctrl.ledgerctrl.api.login_api.user_logn';
   static const String updateUserInfoEndpoint ="/api/method/ledgerctrl.ledgerctrl.api.login_api.update_user_info";
   static const String fecthUserInfoEndpoint ="/api/method/ledgerctrl.ledgerctrl.api.login_api.get_user_info";
