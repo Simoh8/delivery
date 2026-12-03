@@ -2,10 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:delivery/pages/splash.dart';
 import 'package:delivery/pages/home.dart';
 import 'package:delivery/pages/login.dart';
-import 'firebase_options.dart';
+import 'package:delivery/services/api_client.dart';
+
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // When the session can't be renewed, go back to the login screen.
+  ApiClient.onSessionExpired = () {
+    navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (route) => false);
+  };
   runApp(const MyApp());
 }
 
@@ -15,13 +21,15 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'Delivery App',
       theme: ThemeData(
         primarySwatch: Colors.blue,
       ),
       initialRoute: '/',
-      routes: {        '/': (context) => const SplashScreen(),
+      routes: {
+        '/': (context) => const SplashScreen(),
         '/home': (context) => const HomePage(),
         '/login': (context) => const Login(),
       },

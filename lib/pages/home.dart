@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:delivery/widgets/summary_card.dart';
 import 'package:delivery/widgets/order_item_card.dart';
 import 'package:delivery/models/order.dart';
+import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/pages/transactions_page.dart';
 import 'package:delivery/pages/messages_page.dart';
 import 'package:delivery/pages/profile_page.dart';
-import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/order_service.dart';
-import 'package:delivery/pages/splash.dart';
 import 'package:delivery/utils/logout_helper.dart';
 
 class HomePage extends StatefulWidget {
@@ -106,8 +105,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildSummarySection(List<OrderItemModel> orders) {
-    final completed = orders.where((o) => o.status == OrderStatus.delivered).length;
-    final pending = orders.where((o) => o.status == OrderStatus.pending).length;
+    final completed = orders.where((o) => JobStatus.isDone(o.status)).length;
+    final pending = orders.where((o) => JobStatus.isPending(o.status)).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,7 +146,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _tripSummaryCard(List<OrderItemModel> orders) {
-    final completed = orders.where((o) => o.status == OrderStatus.delivered).length;
+    final completed = orders.where((o) => JobStatus.isDone(o.status)).length;
     final total = orders.length;
     final percent = total == 0 ? 0.0 : completed / total;
 

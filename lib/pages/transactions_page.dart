@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delivery/models/order.dart';
+import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/services/order_service.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'dart:async';
@@ -7,7 +8,6 @@ import 'package:delivery/services/routing_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:geolocator/geolocator.dart';
 
-import '../services/delivery_service.dart';
 
 
 
@@ -43,36 +43,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
 
 
-  IconData _getStatusIcon(OrderStatus status) {
-    switch (status) {
-      case OrderStatus.pending:
-        return Icons.pending;
-      case OrderStatus.inTransit:
-        return Icons.directions_bike;
-      case OrderStatus.delivered:
-        return Icons.check_circle;
-      case OrderStatus.cancelled:
-        return Icons.cancel;
-      default:
-        return Icons.help_outline;
-    }
-  }
-
-  Color _getStatusColor(OrderStatus status) {
-    switch (status) {
-      case OrderStatus.pending:
-        return Colors.blue;
-      case OrderStatus.inTransit:
-        return Colors.orange;
-      case OrderStatus.delivered:
-        return Colors.green;
-      case OrderStatus.cancelled:
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
-
   void _showFilterDialog(BuildContext context) {
     showDialog(
       context: context,
@@ -84,27 +54,25 @@ class _TransactionsPageState extends State<TransactionsPage> {
             child: ListView(
               shrinkWrap: true,
               children: [
-                ...OrderStatus.values.map((status) {
+                ...JobStatus.styles.entries.map((entry) {
+                  final style = entry.value;
                   return ListTile(
                     title: Text(
-                      status.toString().split('.').last,
+                      style.label,
                       style: TextStyle(
-                        color: _getStatusColor(status),
+                        color: style.color,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    trailing: Icon(
-                      _getStatusIcon(status),
-                      color: _getStatusColor(status),
-                    ),
+                    trailing: Icon(style.icon, color: style.color),
                     onTap: () {
                       Navigator.pop(context);
                       setState(() {
-                        _filteredOrders = _allOrders.where((o) => o.status == status).toList();
+                        _filteredOrders = _allOrders.where((o) => o.status == entry.key).toList();
                       });
                     },
                   );
-                }).toList(),
+                }),
                 const Divider(),
                 ListTile(
                   title: const Text('All Orders'),
@@ -429,39 +397,27 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
                   const SizedBox(height: 12),
 
-                  // 🔐 OTP Field
+                  // OTP completion is disabled until Feature D: the backend
+                  // endpoint closes the Delivery Note, which SCOPE.md forbids.
+                  // Re-enable by calling DeliveryService.submitOtp(
+                  //   context: context, deliveryNoteName: stop.id, otp: ...).
                   TextField(
                     controller: otpController,
+                    enabled: false,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'Enter OTP to Close Delivery Note',
+                      labelText: 'Delivery OTP',
                       border: OutlineInputBorder(),
                     ),
                   ),
 
                   const SizedBox(height: 12),
 
-                  // ✅ Submit Button
-                  SizedBox(
+                  const SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: () async {
-                        final enteredOtp = otpController.text.trim();
-
-                        if (enteredOtp.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Please enter OTP')),
-                          );
-                          return;
-                        }
-
-                        await DeliveryService.submitOtp(
-                          context: context,
-                          deliveryNoteName: stop.id, // or stop.deliveryNoteName
-                          otp: enteredOtp,
-                        );
-                      },
-                      child: const Text('Submit OTP'),
+                      onPressed: null,
+                      child: Text('Completion is not available yet'),
                     ),
                   ),
                 ],

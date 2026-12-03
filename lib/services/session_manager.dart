@@ -1,36 +1,41 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delivery/models/user_info.dart';
+import 'package:delivery/services/token_storage.dart';
 
+/// Non-secret session data (who is logged in, cached profile and jobs).
+/// Tokens live in [TokenStorage].
 class SessionManager {
-  static const _keySid = 'sid';
-  static const _keyApiKey = 'api_key';
-  static const _keyApiSecret = 'api_secret';
   static const _keyUsername = 'username';
   static const _keyEmail = 'email';
   static const _keyUserInfo = 'user_info';
+  static const _jobsCachePrefix = 'cached_jobs_';
 
-  /// Save login session credentials
-  static Future<void> saveSession({
-    required String sid,
-    required String apiKey,
-    required String apiSecret,
-    required String username,
-    required String email,
-  }) async {
+  // Written by older app versions; removed on logout.
+  static const _legacyKeys = ['sid', 'api_key', 'api_secret', 'cached_assigned_orders'];
+
+  static Future<void> saveIdentity({required String username, required String email}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keySid, sid);
-    await prefs.setString(_keyApiKey, apiKey);
-    await prefs.setString(_keyApiSecret, apiSecret);
     await prefs.setString(_keyUsername, username);
     await prefs.setString(_keyEmail, email);
+  }
+
+  static Future<String?> currentEmail() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyEmail);
+  }
+
+  /// Logged in = we know the user and still hold a refresh token.
+  static Future<bool> isLoggedIn() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString(_keyEmail) == null) return false;
+    return (await TokenStorage.refreshToken()) != null;
   }
 
   /// Save user profile to local storage
   static Future<void> saveUserInfo(UserInfo user) async {
     final prefs = await SharedPreferences.getInstance();
-    final userJson = jsonEncode(user.toJson());
-    await prefs.setString(_keyUserInfo, userJson);
+    await prefs.setString(_keyUserInfo, jsonEncode(user.toJson()));
   }
 
   /// Retrieve user profile from local cache
@@ -38,48 +43,34 @@ class SessionManager {
     final prefs = await SharedPreferences.getInstance();
     final userJson = prefs.getString(_keyUserInfo);
     if (userJson == null) return null;
-    final userMap = jsonDecode(userJson);
-    return UserInfo.fromJson(userMap);
+    return UserInfo.fromJson(jsonDecode(userJson));
   }
 
-  /// Check if the session exists
-  static Future<bool> isLoggedIn() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keySid) != null;
-  }
-
-  /// Check if user profile exists in cache
   static Future<bool> hasUserInfo() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.containsKey(_keyUserInfo);
   }
 
-  /// Get stored session data
-  static Future<Map<String, String?>> getSessionData() async {
-    final prefs = await SharedPreferences.getInstance();
-    return {
-      'sid': prefs.getString(_keySid),
-      'api_key': prefs.getString(_keyApiKey),
-      'api_secret': prefs.getString(_keyApiSecret),
-      'username': prefs.getString(_keyUsername),
-      'email': prefs.getString(_keyEmail),
-    };
-  }
-
-  /// Clear session and user profile info (logout)
-  static Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keySid);
-    await prefs.remove(_keyApiKey);
-    await prefs.remove(_keyApiSecret);
-    await prefs.remove(_keyUsername);
-    await prefs.remove(_keyEmail);
-    await prefs.remove(_keyUserInfo);
-  }
-
-  /// Clear only the user profile (not the session)
   static Future<void> clearUserInfo() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyUserInfo);
+  }
+
+  /// Cache key for the current user's job list (null if nobody is logged in).
+  static Future<String?> jobsCacheKey() async {
+    final email = await currentEmail();
+    return email == null ? null : '$_jobsCachePrefix$email';
+  }
+
+  /// Clears tokens, identity, cached profile and every cached job list.
+  static Future<void> clearAll() async {
+    await TokenStorage.clear();
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in prefs.getKeys().toList()) {
+      if (key.startsWith(_jobsCachePrefix)) await prefs.remove(key);
+    }
+    for (final key in [_keyUsername, _keyEmail, _keyUserInfo, ..._legacyKeys]) {
+      await prefs.remove(key);
+    }
   }
 }
