@@ -16,19 +16,20 @@ class JobStatus {
 
   /// Known statuses, in lifecycle order (used for filter chips).
   static const Map<String, JobStatusStyle> styles = {
-    'Pending': JobStatusStyle('Pending', Colors.orange, Icons.pending),
-    'Dispatched': JobStatusStyle('Dispatched', Colors.indigo, Icons.assignment_ind),
+    'Pending Dispatch': JobStatusStyle('Pending Dispatch', Colors.blueGrey, Icons.pending),
+    'Assigned': JobStatusStyle('Assigned', Colors.orange, Icons.assignment_ind),
     'Accepted': JobStatusStyle('Accepted', Colors.deepPurple, Icons.thumb_up),
-    'En Route': JobStatusStyle('En Route', Colors.blue, Icons.delivery_dining),
+    'Out for Delivery': JobStatusStyle('Out for Delivery', Colors.blue, Icons.delivery_dining),
     'Arrived': JobStatusStyle('Arrived', Colors.cyan, Icons.place),
-    'In Progress': JobStatusStyle('In Progress', Colors.teal, Icons.hourglass_top),
-    'Completed': JobStatusStyle('Completed', Colors.green, Icons.check_circle),
+    'Delivered': JobStatusStyle('Delivered', Colors.green, Icons.check_circle),
+    'Partially Delivered': JobStatusStyle('Partially Delivered', Colors.lightGreen, Icons.rule),
     'Failed': JobStatusStyle('Failed', Colors.red, Icons.error),
+    'Returned': JobStatusStyle('Returned', Colors.amber, Icons.keyboard_return),
     'Cancelled': JobStatusStyle('Cancelled', Colors.grey, Icons.cancel),
   };
 
-  static const Set<String> _done = {'Completed'};
-  static const Set<String> _waiting = {'Pending', 'Dispatched', 'Accepted'};
+  static const Set<String> _done = {'Delivered', 'Partially Delivered'};
+  static const Set<String> _waiting = {'Assigned', 'Accepted'};
 
   /// Style for [status]. Unknown statuses are shown as-is in grey.
   static JobStatusStyle of(String status) =>

@@ -128,7 +128,7 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(width: 12),
               SummaryCard(
-                title: 'Completed',
+                title: 'Delivered',
                 value: '$completed',
                 color: Colors.green,
               ),

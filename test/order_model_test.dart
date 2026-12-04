@@ -14,7 +14,7 @@ void main() {
       'customer_address': 'Retail Test Customer A-Shipping',
       'address_display': 'Street 1, Nairobi, Kenya',
       'customer_phone': '+254700000001',
-      'status': 'Dispatched',
+      'status': 'Assigned',
       'scheduled_date': '2026-12-03',
       'scheduled_time': '9:30:00',
       'latitude': 0.0,
@@ -36,7 +36,7 @@ void main() {
       expect(m.deliveryAddress, 'Street 1, Nairobi, Kenya');
       expect(m.amount, 1000);
       expect(m.itemCount, 1);
-      expect(m.status, 'Dispatched');
+      expect(m.status, 'Assigned');
       expect(m.orderTime, DateTime(2026, 12, 3, 9, 30));
     });
 
@@ -79,15 +79,17 @@ void main() {
     });
 
     test('unknown statuses are shown as-is in a neutral colour', () {
-      final s = JobStatus.of('Out for Delivery');
-      expect(s.label, 'Out for Delivery');
+      final s = JobStatus.of('Some Future Status');
+      expect(s.label, 'Some Future Status');
       expect(s.color, Colors.blueGrey);
     });
 
     test('summary helpers', () {
-      expect(JobStatus.isDone('Completed'), isTrue);
-      expect(JobStatus.isPending('Dispatched'), isTrue);
-      expect(JobStatus.isPending('En Route'), isFalse);
+      expect(JobStatus.isDone('Delivered'), isTrue);
+      expect(JobStatus.isDone('Partially Delivered'), isTrue);
+      expect(JobStatus.isDone('Returned'), isFalse);
+      expect(JobStatus.isPending('Assigned'), isTrue);
+      expect(JobStatus.isPending('Out for Delivery'), isFalse);
     });
   });
 
