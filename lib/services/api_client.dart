@@ -11,7 +11,15 @@ class ApiException implements Exception {
   final int? statusCode;
   final String message;
 
-  ApiException(this.message, {this.statusCode});
+  /// The rider API's `error` code (e.g. `on_delivery`), when the body has one.
+  /// Branch on this, never on [message].
+  final String? code;
+
+  /// The rider API's error body (the `message` map), holding extras such as
+  /// `job` or `jobs`.
+  final Map<String, dynamic>? details;
+
+  ApiException(this.message, {this.statusCode, this.code, this.details});
 
   bool get isAuthError => statusCode == 401 || statusCode == 403;
 
@@ -77,6 +85,18 @@ class ApiClient {
         .post(AppConstants.uri(path), headers: _jsonHeaders, body: jsonEncode(body))
         .timeout(_timeout);
     return _decode(response);
+  }
+
+  /// Wraps a rider_api call. A 403 without a rider error code means the
+  /// request carried no token (an app bug, per the contract), so the rider
+  /// is sent back to log in.
+  static Future<Map<String, dynamic>> rider(Future<Map<String, dynamic>> Function() send) async {
+    try {
+      return await send();
+    } on ApiException catch (e) {
+      if (e.statusCode == 403 && e.code == null) throw await _expire();
+      rethrow;
+    }
   }
 
   // --- tokens -------------------------------------------------------------
@@ -151,7 +171,15 @@ class ApiClient {
       data = {};
     }
     if (response.statusCode >= 200 && response.statusCode < 300) return data;
-    throw ApiException(_errorMessage(data, response.statusCode), statusCode: response.statusCode);
+    final msg = data['message'];
+    final details = msg is Map ? Map<String, dynamic>.from(msg) : null;
+    final code = details?['error'];
+    throw ApiException(
+      _errorMessage(data, response.statusCode),
+      statusCode: response.statusCode,
+      code: code is String ? code : null,
+      details: details,
+    );
   }
 
   /// Best-effort readable message from a Frappe error response.
