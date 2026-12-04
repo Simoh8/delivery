@@ -103,6 +103,15 @@ void main() {
       expect(OrderItemModel.fromDeliveryJob(base).allowedActions, isEmpty);
     });
 
+    test('otp_required is parsed, defaults to false and survives status changes', () {
+      final m = OrderItemModel.fromDeliveryJob({...base, 'otp_required': true});
+      expect(m.otpRequired, isTrue);
+      expect(m.copyWithStatus('Arrived').otpRequired, isTrue);
+      expect(m.copyWithOtpRequired(false).otpRequired, isFalse);
+      expect(m.copyWithOtpRequired(false).status, m.status);
+      expect(OrderItemModel.fromDeliveryJob(base).otpRequired, isFalse);
+    });
+
     test('copyWithStatus changes only the status and drops stale allowed_actions', () {
       final m = OrderItemModel.fromDeliveryJob({...base, 'allowed_actions': ['arrive', 'fail']});
       final arrived = m.copyWithStatus('Arrived');

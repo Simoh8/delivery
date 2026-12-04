@@ -33,6 +33,24 @@ class OrderService {
     }
   }
 
+  /// One of the rider's jobs, fresh from the server (never from the cache).
+  /// Null when the job is no longer in the rider's list.
+  static Future<OrderItemModel?> fetchJob(String id) async {
+    final body = await ApiClient.rider(
+      () => ApiClient.get(AppConstants.myDeliveriesEndpoint, query: {'limit': '100'}),
+    );
+    final msg = body['message'];
+    if (msg is! Map || msg['success_key'] != 1 || msg['data'] is! List) {
+      throw ApiException('Unexpected response — try again');
+    }
+    for (final row in msg['data'] as List) {
+      if (row is Map && row['name'] == id) {
+        return OrderItemModel.fromDeliveryJob(Map<String, dynamic>.from(row));
+      }
+    }
+    return null;
+  }
+
   static Future<List<OrderItemModel>> _fromCache(String cacheKey, Object error) async {
     final prefs = await SharedPreferences.getInstance();
     final cached = prefs.getString(cacheKey);

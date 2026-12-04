@@ -72,6 +72,9 @@ class _HomePageState extends State<HomePage> {
           BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
         ],
         onTap: (index) {
+          // A job may have changed on another tab (e.g. completed): the
+          // server updates availability, so reload it.
+          if (index == 0 && _currentIndex != 0) _availability.load();
           setState(() => _currentIndex = index);
         },
       ),

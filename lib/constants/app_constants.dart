@@ -30,12 +30,12 @@ class AppConstants {
   static const String setAvailabilityEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.set_availability';
   static const String lifecycleMetaEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_lifecycle_meta';
   static const String submitJobEventEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.submit_job_event';
+  static const String requestDeliveryOtpEndpoint =
+      '/api/method/ledgerctrl.ledgerctrl.api.rider_api.request_delivery_otp';
+  static const String submitProofOfDeliveryEndpoint =
+      '/api/method/ledgerctrl.ledgerctrl.api.delivery_ops_api.submit_proof_of_delivery';
 
   // User info
   static const String updateUserInfoEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.login_api.update_user_info';
   static const String fecthUserInfoEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.login_api.get_user_info';
-
-  // Delivery Note OTP close. Not called while the OTP button is disabled (Feature D).
-  static const String closeDeliveryNote =
-      '/api/method/ledgerctrl.ledgerctrl.api.delivery_note_events.close_delivery_note_with_otp';
 }

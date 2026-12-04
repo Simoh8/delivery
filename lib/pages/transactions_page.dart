@@ -4,10 +4,12 @@ import 'package:delivery/constants/job_actions.dart';
 import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/models/job_event.dart';
 import 'package:delivery/models/lifecycle_meta.dart';
+import 'package:delivery/pages/complete_delivery_page.dart';
 import 'package:delivery/services/job_event_service.dart';
 import 'package:delivery/services/lifecycle_meta_service.dart';
 import 'package:delivery/services/location_service.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/state/completion_controller.dart';
 import 'package:delivery/widgets/job_action_bar.dart';
 import 'package:delivery/widgets/job_action_dialogs.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -530,6 +532,10 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
   Future<void> _onAction(String action) async {
     if (_busyAction != null) return;
+    if (action == JobActions.complete) {
+      await _openCompletion();
+      return;
+    }
 
     String? reason;
     String? notes;
@@ -612,6 +618,42 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       case JobEventOutcome.sessionExpired:
         break; // ApiClient is already sending the rider to the login screen.
     }
+  }
+
+  /// Runs the Complete delivery flow, then applies what happened to this
+  /// screen and the list.
+  Future<void> _openCompletion() async {
+    final flow = CompletionController(job: _job, rules: _meta?.completion ?? const CompletionRules());
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompleteDeliveryPage(controller: flow)));
+    if (!mounted) {
+      flow.dispose();
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (flow.result != null) {
+      _applyStatus(flow.job.status);
+      widget.onChanged?.call();
+    } else {
+      switch (flow.exit) {
+        case CompletionExit.conflict:
+          _applyStatus(flow.job.status);
+          widget.onChanged?.call();
+          messenger.showSnackBar(SnackBar(content: Text(flow.exitMessage ?? '')));
+        case CompletionExit.gone:
+          widget.onChanged?.call();
+          messenger.showSnackBar(SnackBar(content: Text(flow.exitMessage ?? '')));
+          Navigator.of(context).pop();
+        case CompletionExit.sessionExpired:
+          break; // ApiClient is already sending the rider to the login screen.
+        case null:
+          // Closed without finishing; keep what we learned (e.g. an override).
+          if (flow.job.otpRequired != _job.otpRequired) {
+            setState(() => _job = _job.copyWithOtpRequired(flow.job.otpRequired));
+          }
+      }
+    }
+    flow.dispose();
   }
 
   void _applyStatus(String? status) {

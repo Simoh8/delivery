@@ -34,6 +34,12 @@ const sampleMetaData = <String, dynamic>{
     'assigned_at', 'accepted_at', 'out_for_delivery_at', 'arrived_at',
     'delivered_at', 'failed_at', 'returned_at', 'cancelled_at',
   ],
+  'completion': {
+    'from': ['Arrived'], 'outcomes': ['Delivered', 'Partially Delivered'],
+    'otp_required': true, 'otp_length': 6, 'otp_ttl_seconds': 600,
+    'resend_cooldown_seconds': 60, 'max_sends': 5, 'max_attempts': 5,
+    'requires': {'recipient_name': 'required'},
+  },
 };
 
 void main() {
@@ -48,6 +54,15 @@ void main() {
       expect(meta.terminalStatuses, containsAll(['Delivered', 'Returned', 'Cancelled']));
       expect(meta.podOutcomes.keys, ['Arrived']);
       expect(meta.failureReasons.last, LifecycleMeta.otherReason);
+      expect(meta.completion.from, ['Arrived']);
+      expect(meta.completion.outcomes, ['Delivered', 'Partially Delivered']);
+      expect(meta.completion.otpLength, 6);
+    });
+
+    test('completion falls back to pod_outcomes for older caches', () {
+      final old = LifecycleMeta.fromJson({...sampleMetaData}..remove('completion'));
+      expect(old.completion.from, ['Arrived']);
+      expect(old.completion.outcomes, ['Delivered', 'Partially Delivered']);
     });
   });
 
@@ -64,12 +79,22 @@ void main() {
       expect(actions('Out for Delivery', m: meta), ['arrive', 'fail']);
     });
 
-    test('Arrived → disabled Deliver, Failed', () {
+    test('Arrived → Complete delivery, Failed', () {
       final buttons = JobActions.forStatus('Arrived', meta: meta);
-      expect(buttons.map((b) => b.action), [null, 'fail']);
-      expect(buttons.first.enabled, isFalse);
-      expect(buttons.first.label, 'Deliver');
-      expect(buttons.first.note, 'Proof of delivery coming soon');
+      expect(buttons.map((b) => b.action), ['complete', 'fail']);
+      expect(buttons.first.enabled, isTrue);
+      expect(buttons.first.label, 'Complete delivery');
+    });
+
+    test('Complete delivery follows completion.from', () {
+      final m = LifecycleMeta.fromJson({
+        ...sampleMetaData,
+        'completion': {'from': <String>[], 'outcomes': ['Delivered']},
+      });
+      expect(actions('Arrived', m: m), ['fail']);
+      for (final status in ['Assigned', 'Accepted', 'Out for Delivery', 'Failed']) {
+        expect(actions(status, m: meta), isNot(contains('complete')), reason: status);
+      }
     });
 
     test('Failed → Returned to store', () {
@@ -103,7 +128,7 @@ void main() {
 
     test("without meta, falls back to the job's allowed_actions", () {
       expect(actions('Out for Delivery', fallback: ['arrive', 'fail']), ['arrive', 'fail']);
-      expect(actions('Arrived', fallback: ['fail']), [null, 'fail']);
+      expect(actions('Arrived', fallback: ['fail']), ['complete', 'fail']);
       expect(actions('Assigned'), isEmpty);
     });
 

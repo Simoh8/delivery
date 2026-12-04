@@ -51,6 +51,10 @@ class JobActions {
   static const fail = 'fail';
   static const returnToStore = 'return';
 
+  /// Local action: opens the completion flow (proof of delivery). Never sent
+  /// to submit_job_event.
+  static const complete = 'complete';
+
   static const Map<String, JobActionStyle> styles = {
     accept: JobActionStyle('Accept', Icons.check_circle, 'Delivery accepted'),
     reject: JobActionStyle('Reject', Icons.cancel, 'Delivery rejected', destructive: true),
@@ -58,6 +62,7 @@ class JobActions {
     arrive: JobActionStyle('Arrived', Icons.place, 'Marked as arrived'),
     fail: JobActionStyle('Failed', Icons.report, 'Marked as failed', destructive: true),
     returnToStore: JobActionStyle('Returned to store', Icons.keyboard_return, 'Marked as returned to store'),
+    complete: JobActionStyle('Complete delivery', Icons.task_alt, 'Delivered'),
   };
 
   /// Actions that ask "are you sure?" first.
@@ -66,20 +71,12 @@ class JobActions {
     returnToStore: "Goods back at the store? This can't be undone.",
   };
 
-  /// Placeholder until proof of delivery (Feature J).
-  static const deliverPlaceholder = JobActionButton(
-    action: null,
-    label: 'Deliver',
-    icon: Icons.inventory,
-    note: 'Proof of delivery coming soon',
-  );
-
   /// Buttons for a job in [status].
   ///
   /// Uses [meta] when available; otherwise [fallback], the job's own
   /// `allowed_actions` from get_my_deliveries (the same rules). Actions the
-  /// app doesn't know are hidden. Statuses with proof-of-delivery outcomes
-  /// (Arrived) also get the disabled Deliver button.
+  /// app doesn't know are hidden. Statuses a delivery can be completed from
+  /// (`completion.from`, i.e. Arrived) get "Complete delivery" first.
   static List<JobActionButton> forStatus(
     String status, {
     LifecycleMeta? meta,
@@ -87,19 +84,18 @@ class JobActions {
   }) {
     if (meta != null && meta.terminalStatuses.contains(status)) return const [];
     final allowed = meta?.allowedActions[status] ?? fallback;
-    // Without meta, Arrived is the status the contract lists in pod_outcomes.
-    final hasPod = meta != null ? meta.podOutcomes.containsKey(status) : status == 'Arrived';
+    // Without meta, Arrived is the status the contract lists in completion.from.
+    final canComplete = meta != null ? meta.completion.from.contains(status) : status == 'Arrived';
 
     return [
-      if (hasPod) deliverPlaceholder,
+      if (canComplete) _button(complete),
       for (final action in allowed)
-        if (styles[action] case final style?)
-          JobActionButton(
-            action: action,
-            label: style.label,
-            icon: style.icon,
-            destructive: style.destructive,
-          ),
+        if (styles.containsKey(action) && action != complete) _button(action),
     ];
+  }
+
+  static JobActionButton _button(String action) {
+    final style = styles[action]!;
+    return JobActionButton(action: action, label: style.label, icon: style.icon, destructive: style.destructive);
   }
 }

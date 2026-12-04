@@ -62,6 +62,10 @@ class OrderItemModel {
   /// the lifecycle rules aren't cached.
   final List<String> allowedActions;
 
+  /// Whether completing this job needs the customer's code right now
+  /// (false when codes are off, or a dispatcher allowed it without one).
+  final bool otpRequired;
+
   const OrderItemModel({
     required this.id,
     required this.customerName,
@@ -76,11 +80,16 @@ class OrderItemModel {
     this.paymentMethod,
     required this.items,
     this.allowedActions = const [],
+    this.otpRequired = false,
   });
 
   /// This job in a new [newStatus] (after a lifecycle action). The old
   /// allowed_actions no longer apply, so they're dropped.
-  OrderItemModel copyWithStatus(String newStatus) => OrderItemModel(
+  OrderItemModel copyWithStatus(String newStatus) => _copy(status: newStatus, allowedActions: const []);
+
+  OrderItemModel copyWithOtpRequired(bool value) => _copy(otpRequired: value);
+
+  OrderItemModel _copy({String? status, List<String>? allowedActions, bool? otpRequired}) => OrderItemModel(
         id: id,
         customerName: customerName,
         customerPhone: customerPhone,
@@ -89,10 +98,12 @@ class OrderItemModel {
         amount: amount,
         itemCount: itemCount,
         orderTime: orderTime,
-        status: newStatus,
+        status: status ?? this.status,
         notes: notes,
         paymentMethod: paymentMethod,
         items: items,
+        allowedActions: allowedActions ?? this.allowedActions,
+        otpRequired: otpRequired ?? this.otpRequired,
       );
 
   String get formattedAmount => '\$${amount.toStringAsFixed(2)}';
@@ -144,6 +155,7 @@ class OrderItemModel {
       orderTime: _jobTime(j),
       status: _str(j['status']),
       allowedActions: (j['allowed_actions'] as List<dynamic>? ?? []).map((a) => a.toString()).toList(),
+      otpRequired: j['otp_required'] == true || j['otp_required'] == 1,
       items: [
         OrderItem(
           id: _str(j['delivery_note']),

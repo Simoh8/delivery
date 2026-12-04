@@ -1,5 +1,6 @@
 import 'package:delivery/constants/app_constants.dart';
 import 'package:delivery/services/api_client.dart';
+import 'package:delivery/services/completion_service.dart';
 import 'package:delivery/services/lifecycle_meta_service.dart';
 import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/token_storage.dart';
@@ -13,6 +14,7 @@ class AuthService {
   /// non-rider account is logged straight back out (its refresh token is
   /// revoked) and refused.
   static Future<void> login(String usr, String password) async {
+    OtpSendMemory.shared.clear();
     await SessionManager.clearAll();
 
     final body = await ApiClient.postPublic(AppConstants.loginEndpoint, {
@@ -70,6 +72,7 @@ class AuthService {
         // Offline or server error: still clear everything locally.
       }
     }
+    OtpSendMemory.shared.clear();
     await SessionManager.clearAll();
   }
 }
