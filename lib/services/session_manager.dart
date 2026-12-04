@@ -10,6 +10,7 @@ class SessionManager {
   static const _keyEmail = 'email';
   static const _keyUserInfo = 'user_info';
   static const _jobsCachePrefix = 'cached_jobs_';
+  static const _metaCachePrefix = 'lifecycle_meta_';
 
   // Written by older app versions; removed on logout.
   static const _legacyKeys = ['sid', 'api_key', 'api_secret', 'cached_assigned_orders'];
@@ -62,12 +63,20 @@ class SessionManager {
     return email == null ? null : '$_jobsCachePrefix$email';
   }
 
-  /// Clears tokens, identity, cached profile and every cached job list.
+  /// Cache key for the current user's lifecycle rules (null if nobody is
+  /// logged in).
+  static Future<String?> lifecycleMetaKey() async {
+    final email = await currentEmail();
+    return email == null ? null : '$_metaCachePrefix$email';
+  }
+
+  /// Clears tokens, identity, cached profile, cached lifecycle rules and
+  /// every cached job list.
   static Future<void> clearAll() async {
     await TokenStorage.clear();
     final prefs = await SharedPreferences.getInstance();
     for (final key in prefs.getKeys().toList()) {
-      if (key.startsWith(_jobsCachePrefix)) await prefs.remove(key);
+      if (key.startsWith(_jobsCachePrefix) || key.startsWith(_metaCachePrefix)) await prefs.remove(key);
     }
     for (final key in [_keyUsername, _keyEmail, _keyUserInfo, ..._legacyKeys]) {
       await prefs.remove(key);

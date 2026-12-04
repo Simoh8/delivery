@@ -117,7 +117,7 @@ class _HomePageState extends State<HomePage> {
                     if (orders.isEmpty)
                       _buildEmptyState()
                     else
-                      ...orders.take(5).map((order) => OrderItemCard(order: order)), // Show only top 5
+                      ...orders.take(5).map((order) => OrderItemCard(order: order, onChanged: _refreshData)), // Top 5
                   ],
                 );
               },

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delivery/constants/app_constants.dart';
+import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/models/order.dart';
 import 'package:delivery/services/api_client.dart';
 import 'package:delivery/services/session_manager.dart';
@@ -23,7 +24,7 @@ class OrderService {
       final jobs = (msg['data'] as List).cast<Map<String, dynamic>>();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(cacheKey, jsonEncode(jobs));
-      return jobs.map(OrderItemModel.fromDeliveryJob).toList();
+      return sortForRider(jobs.map(OrderItemModel.fromDeliveryJob).toList());
     } on ApiException catch (e) {
       if (e.isAuthError) rethrow;
       return _fromCache(cacheKey, e);
@@ -36,9 +37,25 @@ class OrderService {
     final prefs = await SharedPreferences.getInstance();
     final cached = prefs.getString(cacheKey);
     if (cached == null) throw error;
-    return (jsonDecode(cached) as List)
+    return sortForRider((jsonDecode(cached) as List)
         .cast<Map<String, dynamic>>()
         .map(OrderItemModel.fromDeliveryJob)
-        .toList();
+        .toList());
+  }
+
+  /// Active jobs first, in [JobStatus.activeOrder] and earliest first; then
+  /// everything else, newest first.
+  static List<OrderItemModel> sortForRider(List<OrderItemModel> jobs) {
+    const active = JobStatus.activeOrder;
+    int rank(OrderItemModel j) {
+      final i = active.indexOf(j.status);
+      return i < 0 ? active.length : i;
+    }
+
+    return [...jobs]..sort((a, b) {
+        final ra = rank(a), rb = rank(b);
+        if (ra != rb) return ra.compareTo(rb);
+        return ra < active.length ? a.orderTime.compareTo(b.orderTime) : b.orderTime.compareTo(a.orderTime);
+      });
   }
 }

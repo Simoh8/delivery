@@ -58,6 +58,10 @@ class OrderItemModel {
   final String? paymentMethod;
   final List<OrderItem> items;
 
+  /// Actions the backend allows in [status] (get_my_deliveries). Used when
+  /// the lifecycle rules aren't cached.
+  final List<String> allowedActions;
+
   const OrderItemModel({
     required this.id,
     required this.customerName,
@@ -71,7 +75,25 @@ class OrderItemModel {
     this.notes,
     this.paymentMethod,
     required this.items,
+    this.allowedActions = const [],
   });
+
+  /// This job in a new [newStatus] (after a lifecycle action). The old
+  /// allowed_actions no longer apply, so they're dropped.
+  OrderItemModel copyWithStatus(String newStatus) => OrderItemModel(
+        id: id,
+        customerName: customerName,
+        customerPhone: customerPhone,
+        deliveryAddress: deliveryAddress,
+        distance: distance,
+        amount: amount,
+        itemCount: itemCount,
+        orderTime: orderTime,
+        status: newStatus,
+        notes: notes,
+        paymentMethod: paymentMethod,
+        items: items,
+      );
 
   String get formattedAmount => '\$${amount.toStringAsFixed(2)}';
 
@@ -121,6 +143,7 @@ class OrderItemModel {
       itemCount: lines.length,
       orderTime: _jobTime(j),
       status: _str(j['status']),
+      allowedActions: (j['allowed_actions'] as List<dynamic>? ?? []).map((a) => a.toString()).toList(),
       items: [
         OrderItem(
           id: _str(j['delivery_note']),

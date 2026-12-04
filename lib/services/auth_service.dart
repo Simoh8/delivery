@@ -1,5 +1,6 @@
 import 'package:delivery/constants/app_constants.dart';
 import 'package:delivery/services/api_client.dart';
+import 'package:delivery/services/lifecycle_meta_service.dart';
 import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/token_storage.dart';
 
@@ -52,6 +53,10 @@ class AuthService {
       username: (data['username'] ?? usr).toString(),
       email: (data['email'] ?? usr).toString(),
     );
+
+    // Best effort: a failure here doesn't block login (job detail falls back
+    // to each job's allowed_actions and fetches the rules again later).
+    await LifecycleMetaService.refresh();
   }
 
   /// Revokes the refresh token on the server (best effort), then clears

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:delivery/services/lifecycle_meta_service.dart';
 import 'package:delivery/services/session_manager.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -22,6 +25,8 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
 
     if (isLoggedIn) {
+      // Refresh the lifecycle rules in the background.
+      unawaited(LifecycleMetaService.refresh());
       Navigator.pushReplacementNamed(context, '/home');
     } else {
       Navigator.pushReplacementNamed(context, '/login');

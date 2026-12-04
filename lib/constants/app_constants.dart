@@ -28,6 +28,8 @@ class AppConstants {
   static const String myDeliveriesEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_my_deliveries';
   static const String availabilityEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_availability';
   static const String setAvailabilityEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.set_availability';
+  static const String lifecycleMetaEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_lifecycle_meta';
+  static const String submitJobEventEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.submit_job_event';
 
   // User info
   static const String updateUserInfoEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.login_api.update_user_info';

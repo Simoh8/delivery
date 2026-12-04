@@ -28,6 +28,10 @@ class JobStatus {
     'Cancelled': JobStatusStyle('Cancelled', Colors.grey, Icons.cancel),
   };
 
+  /// Jobs the rider still has to act on, in the order the job list shows
+  /// them. Failed is active: the rider holds the goods until they're returned.
+  static const List<String> activeOrder = ['Out for Delivery', 'Arrived', 'Failed', 'Accepted', 'Assigned'];
+
   static const Set<String> _done = {'Delivered', 'Partially Delivered'};
   static const Set<String> _waiting = {'Assigned', 'Accepted'};
 

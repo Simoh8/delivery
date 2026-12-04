@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:delivery/models/order.dart';
+import 'package:delivery/constants/job_actions.dart';
 import 'package:delivery/constants/job_status.dart';
+import 'package:delivery/models/job_event.dart';
+import 'package:delivery/models/lifecycle_meta.dart';
+import 'package:delivery/services/job_event_service.dart';
+import 'package:delivery/services/lifecycle_meta_service.dart';
+import 'package:delivery/services/location_service.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/widgets/job_action_bar.dart';
+import 'package:delivery/widgets/job_action_dialogs.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'dart:async';
 import 'package:delivery/services/routing_service.dart';
@@ -34,6 +42,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   Future<List<OrderItemModel>> _loadOrders() async {
     final fetched = await OrderService.getAssignedOrders();
+    if (!mounted) return fetched;
     setState(() {
       _allOrders = fetched;
       _filteredOrders = fetched;
@@ -178,7 +187,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
               separatorBuilder: (context, index) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final order = _filteredOrders[index];
-                return _OrderCard(order: order);
+                return _OrderCard(
+                  order: order,
+                  onChanged: () => _ordersFuture = _loadOrders().catchError((_) => _allOrders),
+                );
               },
             ),
           );
@@ -191,8 +203,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
 class _OrderCard extends StatelessWidget {
   final OrderItemModel order;
+  final VoidCallback onChanged;
 
-  const _OrderCard({required this.order});
+  const _OrderCard({required this.order, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -299,7 +312,7 @@ class _OrderCard extends StatelessWidget {
 
   void _showOrderDetails(BuildContext context, OrderItemModel order) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => OrderDetailsScreen(order: order)),
+      MaterialPageRoute(builder: (context) => OrderDetailsScreen(order: order, onChanged: onChanged)),
     );
   }
 }
@@ -309,7 +322,10 @@ class _OrderCard extends StatelessWidget {
 class OrderDetailsScreen extends StatefulWidget {
   final OrderItemModel order;
 
-  const OrderDetailsScreen({super.key, required this.order});
+  /// Called when the job changed on the server, so the list can refresh.
+  final VoidCallback? onChanged;
+
+  const OrderDetailsScreen({super.key, required this.order, this.onChanged});
 
   @override
   State<OrderDetailsScreen> createState() => _OrderDetailsScreenState();
@@ -324,9 +340,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   List<LatLng> _sortedPoints = [];
   Timer? _timer;
 
+  /// The job as last confirmed by the server; its status drives the buttons.
+  late OrderItemModel _job = widget.order;
+  LifecycleMeta? _meta;
+
+  /// The action being sent; all buttons are disabled while it's set.
+  String? _busyAction;
+
   @override
   void initState() {
     super.initState();
+    LifecycleMetaService.get().then((meta) {
+      if (mounted) setState(() => _meta = meta);
+    });
     _prepareMapData();
 
     // Timer to refresh order time every minute
@@ -345,8 +371,6 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: widget.order.items.map((stop) {
-        final TextEditingController otpController = TextEditingController();
-
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Card(
@@ -394,32 +418,6 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     )
                   else
                     const Text('No items found for this stop'),
-
-                  const SizedBox(height: 12),
-
-                  // OTP completion is disabled until Feature D: the backend
-                  // endpoint closes the Delivery Note, which SCOPE.md forbids.
-                  // Re-enable by calling DeliveryService.submitOtp(
-                  //   context: context, deliveryNoteName: stop.id, otp: ...).
-                  TextField(
-                    controller: otpController,
-                    enabled: false,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Delivery OTP',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  const SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: null,
-                      child: Text('Completion is not available yet'),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -528,6 +526,99 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     }
   }
 
+  // --- lifecycle actions ------------------------------------------------
+
+  Future<void> _onAction(String action) async {
+    if (_busyAction != null) return;
+
+    String? reason;
+    String? notes;
+    if (action == JobActions.reject) {
+      reason = await showRejectReasonDialog(context);
+      if (reason == null) return;
+    } else if (action == JobActions.fail) {
+      final report = await showFailReasonSheet(context, _meta);
+      if (report == null) return;
+      reason = report.reason;
+      notes = report.notes;
+    } else if (JobActions.confirmations[action] case final question?) {
+      final ok = await showActionConfirmDialog(context, question, JobActions.styles[action]!.label);
+      if (!ok) return;
+    }
+    if (!mounted || _busyAction != null) return;
+
+    final tappedAt = DateTime.now();
+    setState(() => _busyAction = action);
+    // Optional; only when permission is already granted.
+    final position = await LocationService.quickFix();
+    if (!mounted) return;
+    final event = JobEvent.create(
+      deliveryJob: _job.id,
+      action: action,
+      tappedAt: tappedAt,
+      lat: position?.latitude,
+      lng: position?.longitude,
+      reason: reason,
+      notes: notes,
+    );
+    await _send(event);
+  }
+
+  /// Sends [event]; Retry resends the same event (same client_event_id).
+  Future<void> _send(JobEvent event) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    setState(() => _busyAction = event.action);
+
+    final result = await JobEventService.submit(event);
+    if (!mounted) return;
+    setState(() => _busyAction = null);
+
+    void show(String text, {SnackBarAction? action, Duration duration = const Duration(seconds: 4)}) =>
+        messenger.showSnackBar(SnackBar(content: Text(text), action: action, duration: duration));
+
+    switch (result.outcome) {
+      case JobEventOutcome.success:
+        widget.onChanged?.call();
+        show(JobActions.styles[event.action]?.done ?? 'Saved');
+        if (event.action == JobActions.reject) {
+          // The job goes back to dispatch and is no longer this rider's.
+          Navigator.of(context).pop();
+        } else {
+          _applyStatus(result.status);
+        }
+      case JobEventOutcome.conflict:
+        _applyStatus(result.status);
+        widget.onChanged?.call();
+        show(result.message);
+      case JobEventOutcome.forbidden:
+      case JobEventOutcome.notFound:
+        widget.onChanged?.call();
+        show(result.message);
+        Navigator.of(context).pop();
+      case JobEventOutcome.invalid:
+        show(result.message);
+      case JobEventOutcome.network:
+        show(
+          result.message,
+          duration: const Duration(seconds: 10),
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () {
+              if (mounted && _busyAction == null) _send(event);
+            },
+          ),
+        );
+      case JobEventOutcome.sessionExpired:
+        break; // ApiClient is already sending the rider to the login screen.
+    }
+  }
+
+  void _applyStatus(String? status) {
+    if (status == null || status.isEmpty || status == _job.status) return;
+    setState(() => _job = _job.copyWithStatus(status));
+  }
+
   Future<void> _handleLocationPermission() async {
     if (await Permission.location.isGranted) return;
 
@@ -541,8 +632,15 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Widget build(BuildContext context) {
     final center = _currentLocation ?? const LatLng(0.0236, 37.9062); // Kenya
 
+    final status = JobStatus.of(_job.status);
+
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.order.id}')),
+      appBar: AppBar(title: Text(_job.id)),
+      bottomNavigationBar: JobActionBar(
+        buttons: JobActions.forStatus(_job.status, meta: _meta, fallback: _job.allowedActions),
+        busyAction: _busyAction,
+        onPressed: _onAction,
+      ),
       body: Column(
         children: [
           Padding(
@@ -550,6 +648,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Chip(
+                  avatar: Icon(status.icon, color: status.color, size: 18),
+                  label: Text(status.label),
+                ),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 16,
                   runSpacing: 12,

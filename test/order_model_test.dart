@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:delivery/constants/app_constants.dart';
 import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/models/order.dart';
+import 'package:delivery/services/order_service.dart';
 
 void main() {
   group('OrderItemModel.fromDeliveryJob', () {
@@ -91,6 +92,44 @@ void main() {
       expect(JobStatus.isPending('Assigned'), isTrue);
       expect(JobStatus.isPending('Out for Delivery'), isFalse);
     });
+  });
+
+  group('lifecycle fields', () {
+    final base = <String, dynamic>{'name': 'DJ-1', 'status': 'Out for Delivery', 'creation': '2026-12-04 08:00:00'};
+
+    test('allowed_actions is parsed, and missing means none', () {
+      expect(OrderItemModel.fromDeliveryJob({...base, 'allowed_actions': ['arrive', 'fail']}).allowedActions,
+          ['arrive', 'fail']);
+      expect(OrderItemModel.fromDeliveryJob(base).allowedActions, isEmpty);
+    });
+
+    test('copyWithStatus changes only the status and drops stale allowed_actions', () {
+      final m = OrderItemModel.fromDeliveryJob({...base, 'allowed_actions': ['arrive', 'fail']});
+      final arrived = m.copyWithStatus('Arrived');
+      expect(arrived.status, 'Arrived');
+      expect(arrived.id, m.id);
+      expect(arrived.items, m.items);
+      expect(arrived.allowedActions, isEmpty);
+    });
+  });
+
+  test('sortForRider: active jobs first (earliest first), then the rest newest first', () {
+    OrderItemModel job(String id, String status, int day) => OrderItemModel.fromDeliveryJob(
+        {'name': id, 'status': status, 'scheduled_date': '2026-12-${day.toString().padLeft(2, '0')}'});
+
+    final sorted = OrderService.sortForRider([
+      job('delivered-old', 'Delivered', 1),
+      job('assigned', 'Assigned', 2),
+      job('returned-new', 'Returned', 9),
+      job('accepted', 'Accepted', 3),
+      job('failed', 'Failed', 4),
+      job('arrived', 'Arrived', 5),
+      job('ofd-late', 'Out for Delivery', 8),
+      job('ofd-early', 'Out for Delivery', 6),
+    ]);
+    expect(sorted.map((j) => j.id), [
+      'ofd-early', 'ofd-late', 'arrived', 'failed', 'accepted', 'assigned', 'returned-new', 'delivered-old',
+    ]);
   });
 
   test('AppConstants.uri joins paths without double slashes', () {
