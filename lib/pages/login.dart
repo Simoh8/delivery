@@ -1,13 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:delivery/components/app_button.dart';
 import 'package:delivery/components/input_textfield.dart';
 import 'package:delivery/pages/home.dart';
-import 'package:delivery/services/session_manager.dart';
+import 'package:delivery/services/api_client.dart';
+import 'package:delivery/services/auth_service.dart';
 import 'package:delivery/services/location_service.dart';
-import 'package:delivery/services/ApiService.dart';
-import 'package:delivery/constants/app_constants.dart';
-
-import '../services/ApiService.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -40,70 +40,35 @@ class _LoginState extends State<Login> {
       ),
     );
 
+    String? error;
     try {
-      final response = await ApiService.rawPost(
-        AppConstants.loginEndpoint,
-        {
-          "usr": user,
-          "passwd": password,
-        },
-      );
-
-      Navigator.of(context).pop(); // close loader
-
-      if (response['message'] != null &&
-          response['message']['success_key'] == 1) {
-        final sid = response['sid'];
-        final apiKey = response['message']['api_key'] ?? '';
-        final apiSecret = response['message']['api_secret'] ?? '';
-        final username = response['message']['username'] ?? user;
-        final email = response['message']['email'] ?? '';
-
-        // ✅ Save session immediately after login
-        await SessionManager.saveSession(
-          sid: sid,
-          apiKey: apiKey,
-          apiSecret: apiSecret,
-          username: username,
-          email: email,
-        );
-
-        // 🔍 Now check if user is enabled
-        try {
-          final endpoint = "/api/resource/User/$username";
-          debugPrint("Fetching user info from: $endpoint");
-
-          final userInfo = await ApiService.get(endpoint);
-          debugPrint("User info response: $userInfo");
-
-          if (userInfo['data']?['enabled'] == 0) {
-            _showErrorDialog(context, "Your account is disabled. Contact admin.");
-            return;
-          }
-        } catch (e) {
-          debugPrint("Error fetching user info: $e");
-          _showErrorDialog(context, "Could not verify user status. Try again.");
-          return;
-        }
-
-        if (!context.mounted) return;
-
-        await LocationService.requestPermissionIfNeeded();
-
-        // ✅ Navigate to HomePage
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const HomePage()),
-        );
-      } else {
-        final errorMessage =
-            response['message']?['message'] ?? 'Login failed.';
-        _showErrorDialog(context, errorMessage);
-      }
+      // Sent once: login is never retried automatically.
+      await AuthService.login(user, password);
+    } on ApiException catch (e) {
+      error = e.message;
+    } on TimeoutException {
+      error = 'The server took too long to respond. Try again.';
+    } on SocketException {
+      error = 'Network error. Could not reach the server.';
     } catch (e) {
-      Navigator.of(context).pop(); // close loader if still open
-      _showErrorDialog(context, "Network error. Could not reach the server.");
+      error = 'Network error. Could not reach the server.';
     }
+
+    if (!context.mounted) return;
+    Navigator.of(context).pop(); // close loader
+
+    if (error != null) {
+      _showErrorDialog(context, error);
+      return;
+    }
+
+    await LocationService.requestPermissionIfNeeded();
+    if (!context.mounted) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const HomePage()),
+    );
   }
 
   void _showErrorDialog(BuildContext context, String message) {

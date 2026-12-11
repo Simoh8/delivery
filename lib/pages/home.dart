@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:delivery/widgets/summary_card.dart';
 import 'package:delivery/widgets/order_item_card.dart';
 import 'package:delivery/models/order.dart';
+import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/pages/transactions_page.dart';
 import 'package:delivery/pages/messages_page.dart';
 import 'package:delivery/pages/profile_page.dart';
-import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/order_service.dart';
-import 'package:delivery/pages/splash.dart';
+import 'package:delivery/state/availability_controller.dart';
 import 'package:delivery/utils/logout_helper.dart';
+import 'package:delivery/widgets/availability_selector.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -20,6 +21,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _currentIndex = 0;
   late Future<List<OrderItemModel>> _ordersFuture;
+  final _availability = AvailabilityController();
 
   final List<Widget> _pages = [
     Container(),
@@ -32,6 +34,13 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _ordersFuture = OrderService.getAssignedOrders();
+    _availability.load();
+  }
+
+  @override
+  void dispose() {
+    _availability.dispose();
+    super.dispose();
   }
 
   @override
@@ -63,6 +72,9 @@ class _HomePageState extends State<HomePage> {
           BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
         ],
         onTap: (index) {
+          // A job may have changed on another tab (e.g. completed): the
+          // server updates availability, so reload it.
+          if (index == 0 && _currentIndex != 0) _availability.load();
           setState(() => _currentIndex = index);
         },
       ),
@@ -70,44 +82,58 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildHomeContent() {
-    return FutureBuilder<List<OrderItemModel>>(
-      future: _ordersFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
+    return RefreshIndicator(
+      onRefresh: _refreshData,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AvailabilitySelector(controller: _availability),
+            const SizedBox(height: 16),
+            FutureBuilder<List<OrderItemModel>>(
+              future: _ordersFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
 
-        if (snapshot.hasError) {
-          return Center(child: Text('Error: ${snapshot.error}'));
-        }
+                if (snapshot.hasError) {
+                  return Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Center(child: Text('Error: ${snapshot.error}')),
+                  );
+                }
 
-        final orders = snapshot.data ?? [];
+                final orders = snapshot.data ?? [];
 
-        return RefreshIndicator(
-          onRefresh: _refreshData,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildSummarySection(orders),
-                _tripSummaryCard(orders),
-                _buildRecentOrdersSection(),
-                if (orders.isEmpty)
-                  _buildEmptyState()
-                else
-                  ...orders.take(5).map((order) => OrderItemCard(order: order)).toList(), // Show only top 5
-              ],
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildSummarySection(orders),
+                    _tripSummaryCard(orders),
+                    _buildRecentOrdersSection(),
+                    if (orders.isEmpty)
+                      _buildEmptyState()
+                    else
+                      ...orders.take(5).map((order) => OrderItemCard(order: order, onChanged: _refreshData)), // Top 5
+                  ],
+                );
+              },
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildSummarySection(List<OrderItemModel> orders) {
-    final completed = orders.where((o) => o.status == OrderStatus.delivered).length;
-    final pending = orders.where((o) => o.status == OrderStatus.pending).length;
+    final completed = orders.where((o) => JobStatus.isDone(o.status)).length;
+    final pending = orders.where((o) => JobStatus.isPending(o.status)).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,7 +155,7 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(width: 12),
               SummaryCard(
-                title: 'Completed',
+                title: 'Delivered',
                 value: '$completed',
                 color: Colors.green,
               ),
@@ -147,7 +173,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _tripSummaryCard(List<OrderItemModel> orders) {
-    final completed = orders.where((o) => o.status == OrderStatus.delivered).length;
+    final completed = orders.where((o) => JobStatus.isDone(o.status)).length;
     final total = orders.length;
     final percent = total == 0 ? 0.0 : completed / total;
 
@@ -205,10 +231,14 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
+  /// Reloads jobs and availability; the refresh spinner stays until both finish.
   Future<void> _refreshData() async {
-    setState(() {
-      _ordersFuture = OrderService.getAssignedOrders();
-    });
+    final orders = OrderService.getAssignedOrders();
+    setState(() => _ordersFuture = orders);
+    await Future.wait<Object?>([
+      orders.catchError((_) => <OrderItemModel>[]),
+      _availability.load(),
+    ]);
   }
 
   void _viewAllOrders(BuildContext context) {

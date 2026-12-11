@@ -1,73 +1,79 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:delivery/models/order.dart';
-import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/constants/app_constants.dart';
+import 'package:delivery/constants/job_status.dart';
+import 'package:delivery/models/order.dart';
+import 'package:delivery/services/api_client.dart';
+import 'package:delivery/services/session_manager.dart';
 
 class OrderService {
-  static const String _cacheKey = 'cached_assigned_orders';
-
+  /// The logged-in rider's Delivery Jobs (rider_api.get_my_deliveries).
+  ///
+  /// On a network error, falls back to this user's cached list. Never falls
+  /// back on auth errors, and never shows another user's cache.
   static Future<List<OrderItemModel>> getAssignedOrders() async {
-    final session = await SessionManager.getSessionData();
-    final sid = session['sid'];
-
-    if (sid == null) {
-      throw Exception('No session found. User not logged in.');
-    }
-
-    // ✅ Use AppConstants for base URL + endpoint
-    final url = Uri.parse(
-      "${AppConstants.baseUrl}${AppConstants.fecthAssignedOrders}",
-    );
+    final cacheKey = await SessionManager.jobsCacheKey();
+    if (cacheKey == null) throw SessionExpiredException();
 
     try {
-      final response = await http.get(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Cookie': 'sid=$sid',
-        },
-      );
-
-      if (response.statusCode == 200) {
-        final raw = jsonDecode(response.body);
-        final data = raw['message'];
-
-        if (data['success_key'] == 1) {
-          final orders = data['data'];
-          if (orders is List) {
-            // Cache response
-            final prefs = await SharedPreferences.getInstance();
-            prefs.setString(_cacheKey, jsonEncode(orders));
-
-            return orders
-                .map<OrderItemModel>((e) => OrderItemModel.fromJson(e))
-                .toList();
-          } else {
-            throw Exception('Unexpected response format: data is not a list');
-          }
-        } else {
-          throw Exception('API error: ${data['error'] ?? "Unknown error"}');
-        }
-      } else {
-        throw Exception('Failed to fetch orders (${response.statusCode})');
+      final body = await ApiClient.get(AppConstants.myDeliveriesEndpoint, query: {'limit': '100'});
+      final msg = body['message'];
+      if (msg is! Map || msg['success_key'] != 1 || msg['data'] is! List) {
+        throw ApiException((msg is Map ? msg['message'] : null)?.toString() ?? 'Unexpected response.');
       }
-    } catch (e) {
-      // If error occurs, try loading from cache
-      print(' Network error: $e. Trying cached orders...');
-
+      final jobs = (msg['data'] as List).cast<Map<String, dynamic>>();
       final prefs = await SharedPreferences.getInstance();
-      final cached = prefs.getString(_cacheKey);
-
-      if (cached != null) {
-        final List<dynamic> cachedOrders = jsonDecode(cached);
-        return cachedOrders
-            .map<OrderItemModel>((e) => OrderItemModel.fromJson(e))
-            .toList();
-      }
-
-      rethrow; // if cache also fails
+      await prefs.setString(cacheKey, jsonEncode(jobs));
+      return sortForRider(jobs.map(OrderItemModel.fromDeliveryJob).toList());
+    } on ApiException catch (e) {
+      if (e.isAuthError) rethrow;
+      return _fromCache(cacheKey, e);
+    } catch (e) {
+      return _fromCache(cacheKey, e);
     }
+  }
+
+  /// One of the rider's jobs, fresh from the server (never from the cache).
+  /// Null when the job is no longer in the rider's list.
+  static Future<OrderItemModel?> fetchJob(String id) async {
+    final body = await ApiClient.rider(
+      () => ApiClient.get(AppConstants.myDeliveriesEndpoint, query: {'limit': '100'}),
+    );
+    final msg = body['message'];
+    if (msg is! Map || msg['success_key'] != 1 || msg['data'] is! List) {
+      throw ApiException('Unexpected response — try again');
+    }
+    for (final row in msg['data'] as List) {
+      if (row is Map && row['name'] == id) {
+        return OrderItemModel.fromDeliveryJob(Map<String, dynamic>.from(row));
+      }
+    }
+    return null;
+  }
+
+  static Future<List<OrderItemModel>> _fromCache(String cacheKey, Object error) async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = prefs.getString(cacheKey);
+    if (cached == null) throw error;
+    return sortForRider((jsonDecode(cached) as List)
+        .cast<Map<String, dynamic>>()
+        .map(OrderItemModel.fromDeliveryJob)
+        .toList());
+  }
+
+  /// Active jobs first, in [JobStatus.activeOrder] and earliest first; then
+  /// everything else, newest first.
+  static List<OrderItemModel> sortForRider(List<OrderItemModel> jobs) {
+    const active = JobStatus.activeOrder;
+    int rank(OrderItemModel j) {
+      final i = active.indexOf(j.status);
+      return i < 0 ? active.length : i;
+    }
+
+    return [...jobs]..sort((a, b) {
+        final ra = rank(a), rb = rank(b);
+        if (ra != rb) return ra.compareTo(rb);
+        return ra < active.length ? a.orderTime.compareTo(b.orderTime) : b.orderTime.compareTo(a.orderTime);
+      });
   }
 }

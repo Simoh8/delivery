@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:delivery/services/session_manager.dart';
-import 'package:delivery/pages/splash.dart'; // Adjust path as needed
+import 'package:delivery/services/auth_service.dart';
+import 'package:delivery/pages/splash.dart';
 
 class LogoutHelper {
   static Future<void> showLogoutDialog(BuildContext context) async {
@@ -23,16 +23,14 @@ class LogoutHelper {
     );
 
     if (confirmed == true) {
-      await SessionManager.logout();
+      await AuthService.logout();
       if (context.mounted) {
         Navigator.pushAndRemoveUntil(
           context,
           MaterialPageRoute(builder: (_) => const SplashScreen()),
-              (route) => false,
+          (route) => false,
         );
       }
     }
   }
-
-
 }

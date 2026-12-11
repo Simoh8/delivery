@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:delivery/constants/job_status.dart';
+
 class NoteItem {
   final String itemName;
   final double qty;
@@ -51,10 +52,19 @@ class OrderItemModel {
   final double amount;
   final int itemCount;
   final DateTime orderTime;
-  final OrderStatus status;
+  /// Delivery Job status exactly as the backend sends it (see job_status.dart).
+  final String status;
   final String? notes;
   final String? paymentMethod;
   final List<OrderItem> items;
+
+  /// Actions the backend allows in [status] (get_my_deliveries). Used when
+  /// the lifecycle rules aren't cached.
+  final List<String> allowedActions;
+
+  /// Whether completing this job needs the customer's code right now
+  /// (false when codes are off, or a dispatcher allowed it without one).
+  final bool otpRequired;
 
   const OrderItemModel({
     required this.id,
@@ -69,7 +79,32 @@ class OrderItemModel {
     this.notes,
     this.paymentMethod,
     required this.items,
+    this.allowedActions = const [],
+    this.otpRequired = false,
   });
+
+  /// This job in a new [newStatus] (after a lifecycle action). The old
+  /// allowed_actions no longer apply, so they're dropped.
+  OrderItemModel copyWithStatus(String newStatus) => _copy(status: newStatus, allowedActions: const []);
+
+  OrderItemModel copyWithOtpRequired(bool value) => _copy(otpRequired: value);
+
+  OrderItemModel _copy({String? status, List<String>? allowedActions, bool? otpRequired}) => OrderItemModel(
+        id: id,
+        customerName: customerName,
+        customerPhone: customerPhone,
+        deliveryAddress: deliveryAddress,
+        distance: distance,
+        amount: amount,
+        itemCount: itemCount,
+        orderTime: orderTime,
+        status: status ?? this.status,
+        notes: notes,
+        paymentMethod: paymentMethod,
+        items: items,
+        allowedActions: allowedActions ?? this.allowedActions,
+        otpRequired: otpRequired ?? this.otpRequired,
+      );
 
   String get formattedAmount => '\$${amount.toStringAsFixed(2)}';
 
@@ -87,43 +122,68 @@ class OrderItemModel {
     return '${difference.inDays} days ago';
   }
 
-  String get statusString {
-    switch (status) {
-      case OrderStatus.pending:
-        return 'Pending Pickup';
-      case OrderStatus.inTransit:
-        return 'In Transit';
-      case OrderStatus.delivered:
-        return 'Delivered';
-      case OrderStatus.cancelled:
-        return 'Cancelled';
-    }
+  String get statusString => JobStatus.of(status).label;
+
+  Color get statusColor => JobStatus.of(status).color;
+
+  IconData get statusIcon => JobStatus.of(status).icon;
+
+  /// Builds the UI model from one rider_api.get_my_deliveries row.
+  ///
+  /// The job becomes a single "stop" in [items]: its id is the Delivery
+  /// Note (used by the disabled OTP flow) and its note items are the job's
+  /// item lines.
+  factory OrderItemModel.fromDeliveryJob(Map<String, dynamic> j) {
+    final customerName = _str(j['customer_name']).isNotEmpty ? _str(j['customer_name']) : _str(j['customer']);
+    final address = _str(j['address_display']).isNotEmpty ? _str(j['address_display']) : _str(j['customer_address']);
+    final lines = (j['items'] as List<dynamic>? ?? [])
+        .map((i) => NoteItem.fromJson(Map<String, dynamic>.from(i as Map)))
+        .toList();
+    final lat = _toDouble(j['latitude']);
+    final lng = _toDouble(j['longitude']);
+    final hasCoords = lat != 0 || lng != 0;
+
+    return OrderItemModel(
+      id: _str(j['name']),
+      customerName: customerName,
+      customerPhone: _str(j['customer_phone']),
+      deliveryAddress: address,
+      // estimated_distance is in km (DocType label); this model stores metres.
+      distance: _toDouble(j['estimated_distance']) * 1000,
+      amount: _toDouble(j['grand_total']),
+      itemCount: lines.length,
+      orderTime: _jobTime(j),
+      status: _str(j['status']),
+      allowedActions: (j['allowed_actions'] as List<dynamic>? ?? []).map((a) => a.toString()).toList(),
+      otpRequired: j['otp_required'] == true || j['otp_required'] == 1,
+      items: [
+        OrderItem(
+          id: _str(j['delivery_note']),
+          name: customerName,
+          description: address,
+          quantity: lines.length,
+          price: _toDouble(j['grand_total']),
+          latitude: hasCoords ? lat : null,
+          longitude: hasCoords ? lng : null,
+          noteItems: lines,
+        ),
+      ],
+    );
   }
 
-  Color get statusColor {
-    switch (status) {
-      case OrderStatus.pending:
-        return Colors.orange;
-      case OrderStatus.inTransit:
-        return Colors.blue;
-      case OrderStatus.delivered:
-        return Colors.green;
-      case OrderStatus.cancelled:
-        return Colors.red;
-    }
-  }
+  static String _str(dynamic v) => v == null ? '' : v.toString();
 
-  IconData get statusIcon {
-    switch (status) {
-      case OrderStatus.pending:
-        return Icons.pending;
-      case OrderStatus.inTransit:
-        return Icons.delivery_dining;
-      case OrderStatus.delivered:
-        return Icons.check_circle;
-      case OrderStatus.cancelled:
-        return Icons.cancel;
+  static double _toDouble(dynamic v) =>
+      v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0.0;
+
+  static DateTime _jobTime(Map<String, dynamic> j) {
+    final date = _str(j['scheduled_date']);
+    if (date.isNotEmpty) {
+      final time = _str(j['scheduled_time']);
+      final parsed = DateTime.tryParse(time.isNotEmpty ? '${date}T${time.split('.').first.padLeft(8, '0')}' : date);
+      if (parsed != null) return parsed;
     }
+    return DateTime.tryParse(_str(j['creation']).replaceFirst(' ', 'T')) ?? DateTime.now();
   }
 
   factory OrderItemModel.fromJson(Map<String, dynamic> json) {
@@ -136,30 +196,13 @@ class OrderItemModel {
       amount: (json['amount'] is num) ? (json['amount'] as num).toDouble() : 0.0,
       itemCount: json['item_count'] is int ? json['item_count'] : int.tryParse(json['item_count']?.toString() ?? '0') ?? 0,
       orderTime: DateTime.tryParse(json['order_time']?.toString() ?? '') ?? DateTime.now(),
-      status: _parseStatus(json['status']),
+      status: json['status']?.toString() ?? '',
       notes: json['notes']?.toString(),
       paymentMethod: json['paymentMethod']?.toString(),
       items: (json['items'] as List<dynamic>? ?? [])
           .map((item) => OrderItem.fromJson(item as Map<String, dynamic>))
           .toList(),
     );
-  }
-
-  static OrderStatus _parseStatus(dynamic value) {
-    switch (value?.toString().toLowerCase()) {
-      case 'pending':
-        return OrderStatus.pending;
-      case 'in transit':
-        return OrderStatus.inTransit;
-      case 'delivered':
-        return OrderStatus.delivered;
-      case 'cancelled':
-        return OrderStatus.cancelled;
-      case 'scheduled':
-        return OrderStatus.pending;
-      default:
-        return OrderStatus.pending;
-    }
   }
 
   Map<String, dynamic> toJson() {
@@ -172,7 +215,7 @@ class OrderItemModel {
       'amount': amount,
       'itemCount': itemCount,
       'orderTime': orderTime.toIso8601String(),
-      'status': status.name,
+      'status': status,
       'notes': notes,
       'paymentMethod': paymentMethod,
       'items': items.map((item) => item.toJson()).toList(),
@@ -239,11 +282,4 @@ class OrderItem {
       }).toList(),
     };
   }
-}
-
-enum OrderStatus {
-  pending,
-  inTransit,
-  delivered,
-  cancelled,
 }

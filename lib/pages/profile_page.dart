@@ -204,7 +204,7 @@ class _ProfilePageState extends State<ProfilePage> {
             CircleAvatar(
               radius: 50,
               backgroundImage: userInfo?.profileImage.isNotEmpty == true
-                  ? NetworkImage('${AppConstants.baseUrl}${userInfo!.profileImage}')
+                  ? NetworkImage(AppConstants.fileUrl(userInfo!.profileImage))
                   : const NetworkImage('https://example.com/profile.jpg'),
             ),
             const SizedBox(height: 16),

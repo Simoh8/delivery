@@ -1,13 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:delivery/models/order.dart';
+import 'package:delivery/constants/job_actions.dart';
+import 'package:delivery/constants/job_status.dart';
+import 'package:delivery/models/job_event.dart';
+import 'package:delivery/models/lifecycle_meta.dart';
+import 'package:delivery/pages/complete_delivery_page.dart';
+import 'package:delivery/services/job_event_service.dart';
+import 'package:delivery/services/lifecycle_meta_service.dart';
+import 'package:delivery/services/location_service.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/state/completion_controller.dart';
+import 'package:delivery/widgets/job_action_bar.dart';
+import 'package:delivery/widgets/job_action_dialogs.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'dart:async';
 import 'package:delivery/services/routing_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:geolocator/geolocator.dart';
 
-import '../services/delivery_service.dart';
 
 
 
@@ -34,6 +44,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   Future<List<OrderItemModel>> _loadOrders() async {
     final fetched = await OrderService.getAssignedOrders();
+    if (!mounted) return fetched;
     setState(() {
       _allOrders = fetched;
       _filteredOrders = fetched;
@@ -42,36 +53,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
 
-
-  IconData _getStatusIcon(OrderStatus status) {
-    switch (status) {
-      case OrderStatus.pending:
-        return Icons.pending;
-      case OrderStatus.inTransit:
-        return Icons.directions_bike;
-      case OrderStatus.delivered:
-        return Icons.check_circle;
-      case OrderStatus.cancelled:
-        return Icons.cancel;
-      default:
-        return Icons.help_outline;
-    }
-  }
-
-  Color _getStatusColor(OrderStatus status) {
-    switch (status) {
-      case OrderStatus.pending:
-        return Colors.blue;
-      case OrderStatus.inTransit:
-        return Colors.orange;
-      case OrderStatus.delivered:
-        return Colors.green;
-      case OrderStatus.cancelled:
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
 
   void _showFilterDialog(BuildContext context) {
     showDialog(
@@ -84,27 +65,25 @@ class _TransactionsPageState extends State<TransactionsPage> {
             child: ListView(
               shrinkWrap: true,
               children: [
-                ...OrderStatus.values.map((status) {
+                ...JobStatus.styles.entries.map((entry) {
+                  final style = entry.value;
                   return ListTile(
                     title: Text(
-                      status.toString().split('.').last,
+                      style.label,
                       style: TextStyle(
-                        color: _getStatusColor(status),
+                        color: style.color,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    trailing: Icon(
-                      _getStatusIcon(status),
-                      color: _getStatusColor(status),
-                    ),
+                    trailing: Icon(style.icon, color: style.color),
                     onTap: () {
                       Navigator.pop(context);
                       setState(() {
-                        _filteredOrders = _allOrders.where((o) => o.status == status).toList();
+                        _filteredOrders = _allOrders.where((o) => o.status == entry.key).toList();
                       });
                     },
                   );
-                }).toList(),
+                }),
                 const Divider(),
                 ListTile(
                   title: const Text('All Orders'),
@@ -210,7 +189,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
               separatorBuilder: (context, index) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final order = _filteredOrders[index];
-                return _OrderCard(order: order);
+                return _OrderCard(
+                  order: order,
+                  onChanged: () => _ordersFuture = _loadOrders().catchError((_) => _allOrders),
+                );
               },
             ),
           );
@@ -223,8 +205,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
 class _OrderCard extends StatelessWidget {
   final OrderItemModel order;
+  final VoidCallback onChanged;
 
-  const _OrderCard({required this.order});
+  const _OrderCard({required this.order, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -331,7 +314,7 @@ class _OrderCard extends StatelessWidget {
 
   void _showOrderDetails(BuildContext context, OrderItemModel order) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => OrderDetailsScreen(order: order)),
+      MaterialPageRoute(builder: (context) => OrderDetailsScreen(order: order, onChanged: onChanged)),
     );
   }
 }
@@ -341,7 +324,10 @@ class _OrderCard extends StatelessWidget {
 class OrderDetailsScreen extends StatefulWidget {
   final OrderItemModel order;
 
-  const OrderDetailsScreen({super.key, required this.order});
+  /// Called when the job changed on the server, so the list can refresh.
+  final VoidCallback? onChanged;
+
+  const OrderDetailsScreen({super.key, required this.order, this.onChanged});
 
   @override
   State<OrderDetailsScreen> createState() => _OrderDetailsScreenState();
@@ -356,9 +342,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   List<LatLng> _sortedPoints = [];
   Timer? _timer;
 
+  /// The job as last confirmed by the server; its status drives the buttons.
+  late OrderItemModel _job = widget.order;
+  LifecycleMeta? _meta;
+
+  /// The action being sent; all buttons are disabled while it's set.
+  String? _busyAction;
+
   @override
   void initState() {
     super.initState();
+    LifecycleMetaService.get().then((meta) {
+      if (mounted) setState(() => _meta = meta);
+    });
     _prepareMapData();
 
     // Timer to refresh order time every minute
@@ -377,8 +373,6 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: widget.order.items.map((stop) {
-        final TextEditingController otpController = TextEditingController();
-
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Card(
@@ -426,44 +420,6 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     )
                   else
                     const Text('No items found for this stop'),
-
-                  const SizedBox(height: 12),
-
-                  // 🔐 OTP Field
-                  TextField(
-                    controller: otpController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Enter OTP to Close Delivery Note',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // ✅ Submit Button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () async {
-                        final enteredOtp = otpController.text.trim();
-
-                        if (enteredOtp.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Please enter OTP')),
-                          );
-                          return;
-                        }
-
-                        await DeliveryService.submitOtp(
-                          context: context,
-                          deliveryNoteName: stop.id, // or stop.deliveryNoteName
-                          otp: enteredOtp,
-                        );
-                      },
-                      child: const Text('Submit OTP'),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -572,6 +528,139 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     }
   }
 
+  // --- lifecycle actions ------------------------------------------------
+
+  Future<void> _onAction(String action) async {
+    if (_busyAction != null) return;
+    if (action == JobActions.complete) {
+      await _openCompletion();
+      return;
+    }
+
+    String? reason;
+    String? notes;
+    if (action == JobActions.reject) {
+      reason = await showRejectReasonDialog(context);
+      if (reason == null) return;
+    } else if (action == JobActions.fail) {
+      final report = await showFailReasonSheet(context, _meta);
+      if (report == null) return;
+      reason = report.reason;
+      notes = report.notes;
+    } else if (JobActions.confirmations[action] case final question?) {
+      final ok = await showActionConfirmDialog(context, question, JobActions.styles[action]!.label);
+      if (!ok) return;
+    }
+    if (!mounted || _busyAction != null) return;
+
+    final tappedAt = DateTime.now();
+    setState(() => _busyAction = action);
+    // Optional; only when permission is already granted.
+    final position = await LocationService.quickFix();
+    if (!mounted) return;
+    final event = JobEvent.create(
+      deliveryJob: _job.id,
+      action: action,
+      tappedAt: tappedAt,
+      lat: position?.latitude,
+      lng: position?.longitude,
+      reason: reason,
+      notes: notes,
+    );
+    await _send(event);
+  }
+
+  /// Sends [event]; Retry resends the same event (same client_event_id).
+  Future<void> _send(JobEvent event) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    setState(() => _busyAction = event.action);
+
+    final result = await JobEventService.submit(event);
+    if (!mounted) return;
+    setState(() => _busyAction = null);
+
+    void show(String text, {SnackBarAction? action, Duration duration = const Duration(seconds: 4)}) =>
+        messenger.showSnackBar(SnackBar(content: Text(text), action: action, duration: duration));
+
+    switch (result.outcome) {
+      case JobEventOutcome.success:
+        widget.onChanged?.call();
+        show(JobActions.styles[event.action]?.done ?? 'Saved');
+        if (event.action == JobActions.reject) {
+          // The job goes back to dispatch and is no longer this rider's.
+          Navigator.of(context).pop();
+        } else {
+          _applyStatus(result.status);
+        }
+      case JobEventOutcome.conflict:
+        _applyStatus(result.status);
+        widget.onChanged?.call();
+        show(result.message);
+      case JobEventOutcome.forbidden:
+      case JobEventOutcome.notFound:
+        widget.onChanged?.call();
+        show(result.message);
+        Navigator.of(context).pop();
+      case JobEventOutcome.invalid:
+        show(result.message);
+      case JobEventOutcome.network:
+        show(
+          result.message,
+          duration: const Duration(seconds: 10),
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () {
+              if (mounted && _busyAction == null) _send(event);
+            },
+          ),
+        );
+      case JobEventOutcome.sessionExpired:
+        break; // ApiClient is already sending the rider to the login screen.
+    }
+  }
+
+  /// Runs the Complete delivery flow, then applies what happened to this
+  /// screen and the list.
+  Future<void> _openCompletion() async {
+    final flow = CompletionController(job: _job, rules: _meta?.completion ?? const CompletionRules());
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompleteDeliveryPage(controller: flow)));
+    if (!mounted) {
+      flow.dispose();
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (flow.result != null) {
+      _applyStatus(flow.job.status);
+      widget.onChanged?.call();
+    } else {
+      switch (flow.exit) {
+        case CompletionExit.conflict:
+          _applyStatus(flow.job.status);
+          widget.onChanged?.call();
+          messenger.showSnackBar(SnackBar(content: Text(flow.exitMessage ?? '')));
+        case CompletionExit.gone:
+          widget.onChanged?.call();
+          messenger.showSnackBar(SnackBar(content: Text(flow.exitMessage ?? '')));
+          Navigator.of(context).pop();
+        case CompletionExit.sessionExpired:
+          break; // ApiClient is already sending the rider to the login screen.
+        case null:
+          // Closed without finishing; keep what we learned (e.g. an override).
+          if (flow.job.otpRequired != _job.otpRequired) {
+            setState(() => _job = _job.copyWithOtpRequired(flow.job.otpRequired));
+          }
+      }
+    }
+    flow.dispose();
+  }
+
+  void _applyStatus(String? status) {
+    if (status == null || status.isEmpty || status == _job.status) return;
+    setState(() => _job = _job.copyWithStatus(status));
+  }
+
   Future<void> _handleLocationPermission() async {
     if (await Permission.location.isGranted) return;
 
@@ -585,8 +674,15 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Widget build(BuildContext context) {
     final center = _currentLocation ?? const LatLng(0.0236, 37.9062); // Kenya
 
+    final status = JobStatus.of(_job.status);
+
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.order.id}')),
+      appBar: AppBar(title: Text(_job.id)),
+      bottomNavigationBar: JobActionBar(
+        buttons: JobActions.forStatus(_job.status, meta: _meta, fallback: _job.allowedActions),
+        busyAction: _busyAction,
+        onPressed: _onAction,
+      ),
       body: Column(
         children: [
           Padding(
@@ -594,6 +690,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Chip(
+                  avatar: Icon(status.icon, color: status.color, size: 18),
+                  label: Text(status.label),
+                ),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 16,
                   runSpacing: 12,
