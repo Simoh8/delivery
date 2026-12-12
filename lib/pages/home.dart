@@ -3,13 +3,16 @@ import 'package:delivery/widgets/summary_card.dart';
 import 'package:delivery/widgets/order_item_card.dart';
 import 'package:delivery/models/order.dart';
 import 'package:delivery/constants/job_status.dart';
+import 'package:delivery/models/delivery_run.dart';
 import 'package:delivery/pages/transactions_page.dart';
 import 'package:delivery/pages/messages_page.dart';
 import 'package:delivery/pages/profile_page.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/services/run_service.dart';
 import 'package:delivery/state/availability_controller.dart';
 import 'package:delivery/utils/logout_helper.dart';
 import 'package:delivery/widgets/availability_selector.dart';
+import 'package:delivery/widgets/run_card.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -23,6 +26,11 @@ class _HomePageState extends State<HomePage> {
   late Future<List<OrderItemModel>> _ordersFuture;
   final _availability = AvailabilityController();
 
+  /// The rider's runs; null until loaded or when loading failed.
+  List<DeliveryRun>? _runs;
+  bool _runsLoading = false;
+  bool _runsFailed = false;
+
   final List<Widget> _pages = [
     Container(),
     const TransactionsPage(),
@@ -35,6 +43,29 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _ordersFuture = OrderService.getAssignedOrders();
     _availability.load();
+    _loadRuns();
+  }
+
+  Future<void> _loadRuns() async {
+    setState(() => _runsLoading = true);
+    try {
+      final runs = await RunService.getMyRuns();
+      if (mounted) {
+        setState(() {
+          _runs = runs;
+          _runsFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _runs = null;
+          _runsFailed = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _runsLoading = false);
+    }
   }
 
   @override
@@ -67,7 +98,7 @@ class _HomePageState extends State<HomePage> {
         unselectedItemColor: Colors.grey,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'Delivery Trips'),
+          BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'My deliveries'),
           BottomNavigationBarItem(icon: Icon(Icons.message), label: 'Notifications'),
           BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
         ],
@@ -92,6 +123,7 @@ class _HomePageState extends State<HomePage> {
           children: [
             AvailabilitySelector(controller: _availability),
             const SizedBox(height: 16),
+            _buildRunsSection(),
             FutureBuilder<List<OrderItemModel>>(
               future: _ordersFuture,
               builder: (context, snapshot) {
@@ -110,6 +142,8 @@ class _HomePageState extends State<HomePage> {
                 }
 
                 final orders = snapshot.data ?? [];
+                // Run stops are shown under their run; the rest here.
+                final others = RunService.standaloneJobs(orders, _runs);
 
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -118,10 +152,10 @@ class _HomePageState extends State<HomePage> {
                     _buildSummarySection(orders),
                     _tripSummaryCard(orders),
                     _buildRecentOrdersSection(),
-                    if (orders.isEmpty)
+                    if (others.isEmpty)
                       _buildEmptyState()
                     else
-                      ...orders.take(5).map((order) => OrderItemCard(order: order, onChanged: _refreshData)), // Top 5
+                      ...others.take(5).map((order) => OrderItemCard(order: order, onChanged: _refreshData)), // Top 5
                   ],
                 );
               },
@@ -236,7 +270,7 @@ class _HomePageState extends State<HomePage> {
     child: Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text('Recent Assigned Delivery Trips',
+        Text((_runs?.isNotEmpty ?? false) ? 'Other deliveries' : 'My deliveries',
             style: Theme.of(context).textTheme.titleLarge),
         TextButton(
           onPressed: () => _viewAllOrders(context),
@@ -253,14 +287,51 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
-  /// Reloads jobs and availability; the refresh spinner stays until both finish.
+  /// Reloads jobs, runs and availability; the refresh spinner stays until
+  /// all of them finish.
   Future<void> _refreshData() async {
     final orders = OrderService.getAssignedOrders();
     setState(() => _ordersFuture = orders);
     await Future.wait<Object?>([
       orders.catchError((_) => <OrderItemModel>[]),
       _availability.load(),
+      _loadRuns(),
     ]);
+  }
+
+  Widget _buildRunsSection() {
+    final runs = _runs;
+    if (_runsFailed) {
+      return Card(
+        margin: const EdgeInsets.only(bottom: 16),
+        child: ListTile(
+          leading: const Icon(Icons.route),
+          title: const Text("Couldn't load runs"),
+          trailing: TextButton(onPressed: _runsLoading ? null : _loadRuns, child: const Text('Retry')),
+        ),
+      );
+    }
+    if (runs == null) {
+      return _runsLoading
+          ? const Padding(padding: EdgeInsets.only(bottom: 16), child: LinearProgressIndicator())
+          : const SizedBox.shrink();
+    }
+    if (runs.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('My runs', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        for (final run in runs)
+          RunCard(
+            run: run,
+            onOpenStop: (stop) => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => OrderDetailsScreen(order: stop, onChanged: _refreshData),
+            )),
+          ),
+        const SizedBox(height: 8),
+      ],
+    );
   }
 
   void _viewAllOrders(BuildContext context) {

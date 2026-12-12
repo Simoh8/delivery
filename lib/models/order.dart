@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delivery/constants/job_status.dart';
+import 'package:delivery/utils/money.dart';
 
 class NoteItem {
   final String itemName;
@@ -93,6 +94,16 @@ class OrderItemModel {
   /// has the undelivered items, then `Returned`. Null otherwise.
   final String? returnStatus;
 
+  /// Currency from the API (null until the backend sends it; shown as KES).
+  final String? currency;
+
+  /// What the customer still owes (0 when paid).
+  final double codExpected;
+
+  /// The Delivery Run this job is a stop on, and its stop number.
+  final String? deliveryBatch;
+  final int? stopSequence;
+
   const OrderItemModel({
     required this.id,
     required this.customerName,
@@ -109,7 +120,13 @@ class OrderItemModel {
     this.allowedActions = const [],
     this.otpRequired = false,
     this.returnStatus,
+    this.currency,
+    this.codExpected = 0,
+    this.deliveryBatch,
+    this.stopSequence,
   });
+
+  String get codLabel => formatMoney(codExpected, currency);
 
   /// The job's item lines.
   List<NoteItem> get lines => items.isEmpty ? const [] : items.first.noteItems;
@@ -149,9 +166,13 @@ class OrderItemModel {
         allowedActions: allowedActions ?? this.allowedActions,
         otpRequired: otpRequired ?? this.otpRequired,
         returnStatus: clearReturnStatus ? null : (returnStatus ?? this.returnStatus),
+        currency: currency,
+        codExpected: codExpected,
+        deliveryBatch: deliveryBatch,
+        stopSequence: stopSequence,
       );
 
-  String get formattedAmount => '\$${amount.toStringAsFixed(2)}';
+  String get formattedAmount => formatMoney(amount, currency);
 
   String get distanceString => '${(distance / 1000).toStringAsFixed(1)} Est Distance km';
 
@@ -202,6 +223,10 @@ class OrderItemModel {
       allowedActions: (j['allowed_actions'] as List<dynamic>? ?? []).map((a) => a.toString()).toList(),
       otpRequired: j['otp_required'] == true || j['otp_required'] == 1,
       returnStatus: j['return_status']?.toString(),
+      currency: j['currency']?.toString(),
+      codExpected: _toDouble(j['cod_expected']),
+      deliveryBatch: j['delivery_batch']?.toString(),
+      stopSequence: (j['stop_sequence'] as num?)?.toInt(),
       items: [
         OrderItem(
           id: _str(j['delivery_note']),
@@ -292,7 +317,7 @@ class OrderItem {
     this.noteItems = const [], // 🔥 Default empty list
   });
 
-  String get formattedPrice => '\$${price.toStringAsFixed(2)}';
+  String get formattedPrice => formatMoney(price);
   String get quantityString => 'Qty: $quantity';
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
