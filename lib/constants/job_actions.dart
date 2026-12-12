@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:delivery/models/lifecycle_meta.dart';
+import 'package:delivery/models/order.dart';
 
 /// Wording and icon for one rider action.
 class JobActionStyle {
@@ -55,6 +56,9 @@ class JobActions {
   /// to submit_job_event.
   static const complete = 'complete';
 
+  /// After a partial delivery: the undelivered items are back at the store.
+  static const returnItems = 'return_items';
+
   static const Map<String, JobActionStyle> styles = {
     accept: JobActionStyle('Accept', Icons.check_circle, 'Delivery accepted'),
     reject: JobActionStyle('Reject', Icons.cancel, 'Delivery rejected', destructive: true),
@@ -63,6 +67,7 @@ class JobActions {
     fail: JobActionStyle('Failed', Icons.report, 'Marked as failed', destructive: true),
     returnToStore: JobActionStyle('Returned to store', Icons.keyboard_return, 'Marked as returned to store'),
     complete: JobActionStyle('Complete delivery', Icons.task_alt, 'Delivered'),
+    returnItems: JobActionStyle('Return items to store', Icons.assignment_return, 'Items returned to the store'),
   };
 
   /// Actions that ask "are you sure?" first.
@@ -77,21 +82,37 @@ class JobActions {
   /// `allowed_actions` from get_my_deliveries (the same rules). Actions the
   /// app doesn't know are hidden. Statuses a delivery can be completed from
   /// (`completion.from`, i.e. Arrived) get "Complete delivery" first.
+  ///
+  /// Conditional actions (`meta.conditionalActions`, e.g. return_items on a
+  /// Partially Delivered job) are shown when the job's own allowed_actions
+  /// list them, even on a terminal status.
   static List<JobActionButton> forStatus(
     String status, {
     LifecycleMeta? meta,
     List<String> fallback = const [],
   }) {
-    if (meta != null && meta.terminalStatuses.contains(status)) return const [];
-    final allowed = meta?.allowedActions[status] ?? fallback;
+    final conditional = meta == null ? const <String>[] : fallback.where(meta.conditionalActions.contains);
+    final terminal = meta != null && meta.terminalStatuses.contains(status);
+    final allowed = terminal ? const <String>[] : (meta?.allowedActions[status] ?? fallback);
     // Without meta, Arrived is the status the contract lists in completion.from.
-    final canComplete = meta != null ? meta.completion.from.contains(status) : status == 'Arrived';
+    final canComplete = !terminal && (meta != null ? meta.completion.from.contains(status) : status == 'Arrived');
 
     return [
       if (canComplete) _button(complete),
-      for (final action in allowed)
+      for (final action in {...allowed, ...conditional})
         if (styles.containsKey(action) && action != complete) _button(action),
     ];
+  }
+
+  /// Confirmation for return_items, listing what's still with the rider.
+  static String returnItemsQuestion(List<NoteItem> lines) {
+    final left = [
+      for (final l in lines)
+        if (l.undeliveredQty > 0) '• ${formatQty(l.undeliveredQty)} ${l.uom} ${l.itemName}'.replaceAll('  ', ' '),
+    ];
+    return left.isEmpty
+        ? 'Confirm the undelivered items are back at the store?'
+        : 'Return these items to the store?\n\n${left.join('\n')}';
   }
 
   static JobActionButton _button(String action) {

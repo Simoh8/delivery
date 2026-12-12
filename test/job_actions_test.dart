@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:delivery/constants/job_actions.dart';
+import 'package:delivery/models/job_event.dart';
 import 'package:delivery/models/lifecycle_meta.dart';
+import 'package:delivery/models/order.dart';
+import 'package:delivery/services/job_event_service.dart';
 
 /// `data` from the get_lifecycle_meta sample in rider_api_contract.md.
 const sampleMetaData = <String, dynamic>{
@@ -34,6 +37,9 @@ const sampleMetaData = <String, dynamic>{
     'assigned_at', 'accepted_at', 'out_for_delivery_at', 'arrived_at',
     'delivered_at', 'failed_at', 'returned_at', 'cancelled_at',
   ],
+  'conditional_actions': {
+    'return_items': {'status': 'Partially Delivered', 'when': {'return_status': 'Pending'}},
+  },
   'completion': {
     'from': ['Arrived'], 'outcomes': ['Delivered', 'Partially Delivered'],
     'otp_required': true, 'otp_length': 6, 'otp_ttl_seconds': 600,
@@ -130,6 +136,45 @@ void main() {
       expect(actions('Out for Delivery', fallback: ['arrive', 'fail']), ['arrive', 'fail']);
       expect(actions('Arrived', fallback: ['fail']), ['complete', 'fail']);
       expect(actions('Assigned'), isEmpty);
+    });
+
+    test('return_items shows on a terminal Partially Delivered job only when the job lists it', () {
+      expect(meta.conditionalActions, {'return_items'});
+      expect(actions('Partially Delivered', m: meta, fallback: ['return_items']), ['return_items']);
+      expect(actions('Partially Delivered', m: meta), isEmpty, reason: 'nothing pending');
+      expect(actions('Delivered', m: meta, fallback: ['accept']), isEmpty, reason: 'only conditional actions');
+      final b = JobActions.forStatus('Partially Delivered', meta: meta, fallback: ['return_items']).single;
+      expect(b.label, 'Return items to store');
+    });
+
+    test('return_items without meta comes from the job', () {
+      expect(actions('Partially Delivered', fallback: ['return_items']), ['return_items']);
+    });
+
+    test('the return confirmation lists the undelivered quantities', () {
+      final q = JobActions.returnItemsQuestion([
+        NoteItem(itemName: 'Water 500ml', qty: 6, rate: 0, uom: 'Btl', undeliveredQty: 2),
+        NoteItem(itemName: 'Bread', qty: 2, rate: 0, uom: 'Nos', undeliveredQty: 0),
+        NoteItem(itemName: 'Rice', qty: 5, rate: 0, undeliveredQty: 1.5),
+      ]);
+      expect(q, 'Return these items to the store?\n\n• 2 Btl Water 500ml\n• 1.5 Rice');
+    });
+
+    test('return_items is sent as a job event; Retry reuses its client_event_id', () {
+      final e = JobEvent.create(deliveryJob: 'DJ-1', action: JobActions.returnItems);
+      expect(e.toJson()['action'], 'return_items');
+      expect(e.toJson(), e.toJson());
+    });
+
+    test('the response return_status is read', () {
+      final r = JobEventResult.fromResponse({
+        'message': {
+          'ok': true,
+          'job': {'name': 'DJ-1', 'status': 'Partially Delivered', 'return_status': 'Returned'},
+        },
+      });
+      expect(r.status, 'Partially Delivered');
+      expect(r.returnStatus, 'Returned');
     });
 
     test('Start and Return ask for confirmation', () {

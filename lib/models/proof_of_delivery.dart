@@ -59,6 +59,11 @@ class PodSubmission {
   final String? otp;
   final double? lat;
   final double? lng;
+  final List<String> photoUrls;
+  final String? signatureUrl;
+
+  /// Partially Delivered only: one `{item, delivered_qty}` per job item.
+  final List<Map<String, dynamic>>? items;
 
   const PodSubmission._({
     required this.deliveryJob,
@@ -71,6 +76,9 @@ class PodSubmission {
     this.otp,
     this.lat,
     this.lng,
+    this.photoUrls = const [],
+    this.signatureUrl,
+    this.items,
   });
 
   factory PodSubmission.create({
@@ -83,6 +91,9 @@ class PodSubmission {
     DateTime? tappedAt,
     double? lat,
     double? lng,
+    List<String> photoUrls = const [],
+    String? signatureUrl,
+    List<Map<String, dynamic>>? items,
   }) =>
       PodSubmission._(
         deliveryJob: deliveryJob,
@@ -95,6 +106,9 @@ class PodSubmission {
         otp: otp,
         lat: lat,
         lng: lng,
+        photoUrls: List.unmodifiable(photoUrls),
+        signatureUrl: signatureUrl,
+        items: items == null ? null : List.unmodifiable(items),
       );
 
   Map<String, dynamic> toJson() => {
@@ -108,6 +122,9 @@ class PodSubmission {
         if (otp != null && otp!.isNotEmpty) 'otp': otp,
         if (lat != null) 'lat': lat,
         if (lng != null) 'lng': lng,
+        if (photoUrls.isNotEmpty) 'photo_urls': photoUrls,
+        if (signatureUrl != null) 'signature_url': signatureUrl,
+        if (items != null) 'items': items,
       };
 
   @override
@@ -156,6 +173,18 @@ enum CompletionErrorKind {
 
   /// The job needs a code after all.
   otpRequired,
+
+  /// Photos or signature missing, too many, or not this rider's uploads.
+  evidence,
+
+  /// Partial-delivery quantities missing, wrong, or not actually partial.
+  items,
+
+  /// An image the server won't take (too large, wrong type, empty).
+  fileRejected,
+
+  /// 10 uploads already made for this arrival.
+  uploadLimit,
   network,
   conflict,
   forbidden,
@@ -224,6 +253,21 @@ class CompletionError {
         return of(CompletionErrorKind.needsDispatcher);
       case 'otp_required':
         return of(CompletionErrorKind.otpRequired);
+      case 'photo_required':
+      case 'signature_required':
+      case 'too_many_photos':
+      case 'file_invalid':
+        return of(CompletionErrorKind.evidence);
+      case 'items_required':
+      case 'items_invalid':
+      case 'not_partial':
+        return of(CompletionErrorKind.items);
+      case 'file_too_large':
+      case 'file_type_not_allowed':
+      case 'file_required':
+        return of(CompletionErrorKind.fileRejected);
+      case 'upload_limit':
+        return of(CompletionErrorKind.uploadLimit);
       case 'invalid_transition':
       case 'event_id_conflict':
         return of(CompletionErrorKind.conflict);

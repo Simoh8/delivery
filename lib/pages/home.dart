@@ -114,6 +114,7 @@ class _HomePageState extends State<HomePage> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    _buildReturningBanner(orders),
                     _buildSummarySection(orders),
                     _tripSummaryCard(orders),
                     _buildRecentOrdersSection(),
@@ -127,6 +128,27 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// "Returning N items" while undelivered items are still with the rider.
+  Widget _buildReturningBanner(List<OrderItemModel> orders) {
+    final returns = OrderService.pendingReturns(orders);
+    if (returns.jobs.isEmpty) return const SizedBox.shrink();
+    final n = formatQty(returns.units);
+    return Card(
+      color: Colors.amber.shade100,
+      margin: const EdgeInsets.only(bottom: 16),
+      child: ListTile(
+        key: const Key('returning-banner'),
+        leading: const Icon(Icons.assignment_return),
+        title: Text('Returning $n item${n == '1' ? '' : 's'}'),
+        subtitle: const Text('Bring them back to the store, then confirm the return.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => OrderDetailsScreen(order: returns.jobs.first, onChanged: _refreshData),
+        )),
       ),
     );
   }

@@ -547,6 +547,13 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       if (report == null) return;
       reason = report.reason;
       notes = report.notes;
+    } else if (action == JobActions.returnItems) {
+      final ok = await showActionConfirmDialog(
+        context,
+        JobActions.returnItemsQuestion(_job.lines),
+        JobActions.styles[action]!.label,
+      );
+      if (!ok) return;
     } else if (JobActions.confirmations[action] case final question?) {
       final ok = await showActionConfirmDialog(context, question, JobActions.styles[action]!.label);
       if (!ok) return;
@@ -592,11 +599,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           Navigator.of(context).pop();
         } else {
           _applyStatus(result.status);
+          if (event.action == JobActions.returnItems) {
+            setState(() => _job = _job.copyWithReturnStatus(result.returnStatus ?? 'Returned'));
+          }
+          _refreshJob();
         }
       case JobEventOutcome.conflict:
         _applyStatus(result.status);
         widget.onChanged?.call();
         show(result.message);
+        _refreshJob();
       case JobEventOutcome.forbidden:
       case JobEventOutcome.notFound:
         widget.onChanged?.call();
@@ -633,6 +645,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
     if (flow.result != null) {
       _applyStatus(flow.job.status);
+      _refreshJob(); // picks up return_status and return_items after a partial delivery
       widget.onChanged?.call();
     } else {
       switch (flow.exit) {
@@ -640,6 +653,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           _applyStatus(flow.job.status);
           widget.onChanged?.call();
           messenger.showSnackBar(SnackBar(content: Text(flow.exitMessage ?? '')));
+          _refreshJob();
         case CompletionExit.gone:
           widget.onChanged?.call();
           messenger.showSnackBar(SnackBar(content: Text(flow.exitMessage ?? '')));
@@ -654,6 +668,17 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       }
     }
     flow.dispose();
+  }
+
+  /// Reloads this job (no single-job endpoint: from get_my_deliveries) so its
+  /// allowed_actions and return_status match the server after a change.
+  Future<void> _refreshJob() async {
+    try {
+      final fresh = await OrderService.fetchJob(_job.id);
+      if (fresh != null && mounted) setState(() => _job = fresh);
+    } catch (_) {
+      // Keep what we have; the list refresh will catch up.
+    }
   }
 
   void _applyStatus(String? status) {

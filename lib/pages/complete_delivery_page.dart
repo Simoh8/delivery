@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:delivery/models/lifecycle_meta.dart';
+import 'package:delivery/models/proof_of_delivery.dart';
 import 'package:delivery/state/completion_controller.dart';
 import 'package:delivery/widgets/delivery_code_dialog.dart';
+import 'package:delivery/widgets/pod_evidence_section.dart';
 
 /// Completing an Arrived job: outcome and recipient, then the customer's
 /// code when the job needs one. The caller owns [controller] and reads the
@@ -100,11 +102,27 @@ class _CompleteDeliveryPageState extends State<CompleteDeliveryPage> {
           SegmentedButton<String>(
             showSelectedIcon: false,
             segments: [
-              for (final o in c.rules.outcomes) ButtonSegment(value: o, label: Text(_outcomeLabel(o))),
+              for (final o in c.rules.outcomes)
+                ButtonSegment(
+                  value: o,
+                  label: Text(_outcomeLabel(o)),
+                  // Quantities are recorded per item, so a job needs items.
+                  enabled: o != CompletionRules.partiallyDelivered || c.hasItems,
+                ),
             ],
             selected: {c.outcome},
             onSelectionChanged: editable ? (s) => c.updateForm(outcome: s.first) : null,
           ),
+        if (!c.hasItems && c.rules.outcomes.contains(CompletionRules.partiallyDelivered))
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('This delivery has no items, so it can only be fully delivered.',
+                style: theme.textTheme.bodySmall),
+          ),
+        if (c.isPartial) ...[
+          const SizedBox(height: 12),
+          PartialItemsSection(controller: c),
+        ],
         const SizedBox(height: 16),
         TextField(
           controller: _name,
@@ -134,11 +152,13 @@ class _CompleteDeliveryPageState extends State<CompleteDeliveryPage> {
           onChanged: (v) => c.updateForm(notes: v),
         ),
         const SizedBox(height: 16),
+        PodEvidenceSection(controller: c),
+        const SizedBox(height: 16),
         if (c.allowedByDispatcher)
           _banner(context, Icons.verified_user, Colors.green, 'Allowed by dispatcher',
               'You can complete this delivery without a code.'),
         if (waitingForDispatcher) _dispatcherPanel(context),
-        if (c.error != null && !waitingForDispatcher) ...[
+        if (c.error != null && !waitingForDispatcher && c.errorKind != CompletionErrorKind.items) ...[
           Text(c.error!, style: TextStyle(color: theme.colorScheme.error)),
           if (c.canRetry)
             Align(
@@ -147,10 +167,17 @@ class _CompleteDeliveryPageState extends State<CompleteDeliveryPage> {
             ),
           const SizedBox(height: 8),
         ],
+        if (!waitingForDispatcher && !c.job.otpRequired && c.formValid && c.evidenceProblem != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(c.evidenceProblem!, style: theme.textTheme.bodySmall),
+          ),
         if (!waitingForDispatcher)
           FilledButton(
             key: const Key('complete-main'),
-            onPressed: c.formValid && !c.isBusy ? c.proceed : null,
+            // Sending the code isn't blocked by uploads: they finish while the
+            // customer reads it out. Confirming without a code needs them done.
+            onPressed: !c.isBusy && (c.job.otpRequired ? c.formValid : c.canConfirm) ? c.proceed : null,
             child: c.isBusy
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : Text(_mainLabel()),
@@ -220,6 +247,11 @@ class _CompleteDeliveryPageState extends State<CompleteDeliveryPage> {
             const SizedBox(height: 8),
             Text('Received by ${c.recipientName.trim()}'),
             if (c.verificationText != null) Text(c.verificationText!, style: theme.textTheme.bodySmall),
+            if (c.job.status == CompletionRules.partiallyDelivered) ...[
+              const SizedBox(height: 12),
+              const Text('Bring the undelivered items back to the store, then tap "Return items to store".',
+                  textAlign: TextAlign.center),
+            ],
             const SizedBox(height: 24),
             FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
           ],

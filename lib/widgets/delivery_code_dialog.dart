@@ -115,6 +115,10 @@ class _DeliveryCodeDialogState extends State<DeliveryCodeDialog> with SingleTick
         const SizedBox(height: 8),
         Text(c.error!, style: TextStyle(color: theme.colorScheme.error)),
       ],
+      if (c.evidenceProblem != null) ...[
+        const SizedBox(height: 8),
+        Text(c.evidenceProblem!, key: const Key('evidence-problem'), style: theme.textTheme.bodySmall),
+      ],
       if (c.attemptsLeft != null)
         Text('Attempts left: ${c.attemptsLeft}', style: theme.textTheme.bodySmall),
       if (c.canRetry)
@@ -146,7 +150,9 @@ class _DeliveryCodeDialogState extends State<DeliveryCodeDialog> with SingleTick
         TextButton(onPressed: widget.onCancel, child: const Text('Cancel')),
         FilledButton(
           key: const Key('confirm-code'),
-          onPressed: c.canSubmitCode && _code.text.length == length ? () => c.submitCode(_code.text) : null,
+          onPressed: c.canSubmitCode && c.evidenceProblem == null && _code.text.length == length
+              ? () => c.submitCode(_code.text)
+              : null,
           child: c.busy == CompletionBusy.submitting || c.busy == CompletionBusy.sending
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
               : const Text('Confirm delivery'),

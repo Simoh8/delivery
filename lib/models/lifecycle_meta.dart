@@ -15,12 +15,17 @@ class LifecycleMeta {
   /// Rules for completing a delivery (proof of delivery).
   final CompletionRules completion;
 
+  /// Actions that depend on more than the status (e.g. `return_items`).
+  /// Whether one applies comes from each job's own allowed_actions.
+  final Set<String> conditionalActions;
+
   const LifecycleMeta({
     required this.allowedActions,
     required this.terminalStatuses,
     required this.podOutcomes,
     required this.failureReasons,
     this.completion = const CompletionRules(),
+    this.conditionalActions = const {},
   });
 
   /// Parses the `data` object of the response.
@@ -32,6 +37,9 @@ class LifecycleMeta {
       podOutcomes: podOutcomes,
       failureReasons: _list(data['failure_reasons']),
       completion: CompletionRules.fromJson(data['completion'], podOutcomes),
+      conditionalActions: data['conditional_actions'] is Map
+          ? (data['conditional_actions'] as Map).keys.map((k) => k.toString()).toSet()
+          : const {},
     );
   }
 
@@ -54,11 +62,25 @@ class CompletionRules {
   final List<String> outcomes;
   final int otpLength;
 
+  /// From Delivery Settings: the server refuses to complete without them.
+  final bool photoRequired;
+  final bool signatureRequired;
+  final int maxPhotos;
+  final int maxFileMb;
+  final int photoMaxSidePx;
+
   const CompletionRules({
     this.from = const ['Arrived'],
     this.outcomes = const [delivered, partiallyDelivered],
     this.otpLength = 6,
+    this.photoRequired = false,
+    this.signatureRequired = false,
+    this.maxPhotos = 3,
+    this.maxFileMb = 5,
+    this.photoMaxSidePx = 1600,
   });
+
+  int get maxFileBytes => maxFileMb * 1024 * 1024;
 
   /// Falls back to `pod_outcomes` for caches written before `completion`
   /// existed.
@@ -73,6 +95,11 @@ class CompletionRules {
           ? LifecycleMeta._list(c['outcomes'])
           : (fallbackOutcomes.isNotEmpty ? fallbackOutcomes : const [delivered, partiallyDelivered]),
       otpLength: (c['otp_length'] as num?)?.toInt() ?? 6,
+      photoRequired: c['photo_required'] == true,
+      signatureRequired: c['signature_required'] == true,
+      maxPhotos: (c['max_photos'] as num?)?.toInt() ?? 3,
+      maxFileMb: (c['max_file_mb'] as num?)?.toInt() ?? 5,
+      photoMaxSidePx: (c['photo_max_side_px'] as num?)?.toInt() ?? 1600,
     );
   }
 }

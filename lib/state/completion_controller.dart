@@ -7,6 +7,7 @@ import 'package:delivery/models/proof_of_delivery.dart';
 import 'package:delivery/services/completion_service.dart';
 import 'package:delivery/services/job_event_service.dart';
 import 'package:delivery/services/location_service.dart';
+import 'package:delivery/state/pod_uploads.dart';
 
 typedef OtpRequester = Future<OtpSendInfo> Function(String deliveryJob, String clientEventId);
 typedef PodSubmitter = Future<PodResult> Function(PodSubmission submission);
@@ -50,6 +51,7 @@ class CompletionController extends ChangeNotifier {
     PositionReader? readPosition,
     DateTime Function()? now,
     OtpSendMemory? memory,
+    PodUploads? uploads,
   })  : _job = job,
         _requestOtp = requestOtp ?? CompletionService.requestOtp,
         _submitPod = submit ?? CompletionService.submit,
@@ -57,7 +59,19 @@ class CompletionController extends ChangeNotifier {
         _readPosition = readPosition ?? _quickPosition,
         now = now ?? DateTime.now,
         _memory = memory ?? OtpSendMemory.shared,
-        outcome = rules.outcomes.isNotEmpty ? rules.outcomes.first : CompletionRules.delivered;
+        uploads = uploads ??
+            PodUploads(deliveryJob: job.id, maxPhotos: rules.maxPhotos, maxBytes: rules.maxFileBytes),
+        outcome = rules.outcomes.isNotEmpty ? rules.outcomes.first : CompletionRules.delivered {
+    for (final line in job.lines) {
+      _delivered[line.row] = line.qty;
+    }
+    this.uploads
+      ..addListener(_notify)
+      ..onFatal = (e) {
+        _fail(e, retry: () async {});
+        _notify();
+      };
+  }
 
   static const askDispatcher = 'Ask the dispatcher to confirm this delivery';
   static const notApprovedYet = 'Not approved yet — try again in a moment';
@@ -71,7 +85,13 @@ class CompletionController extends ChangeNotifier {
   final PositionReader _readPosition;
   final OtpSendMemory _memory;
 
+  /// Photos and signature, uploaded as soon as they're added.
+  final PodUploads uploads;
+
   OrderItemModel _job;
+
+  /// Partial delivery: item row → quantity delivered.
+  final Map<String, double> _delivered = {};
 
   // Form
   String outcome;
@@ -116,7 +136,60 @@ class CompletionController extends ChangeNotifier {
 
   bool get isPartial => outcome == CompletionRules.partiallyDelivered;
 
-  bool get formValid => recipientName.trim().isNotEmpty && (!isPartial || notes.trim().isNotEmpty);
+  /// A partial delivery needs item lines to record quantities against.
+  bool get hasItems => _job.lines.isNotEmpty;
+
+  bool get formValid =>
+      recipientName.trim().isNotEmpty && (!isPartial || (notes.trim().isNotEmpty && itemsProblem == null));
+
+  // --- partial items ---------------------------------------------------------
+
+  double deliveredQty(String row) => _delivered[row] ?? 0;
+
+  /// Sets an item's delivered quantity, kept within 0..qty.
+  void setDelivered(String row, double qty) {
+    final line = _job.lines.where((l) => l.row == row).firstOrNull;
+    if (line == null) return;
+    _delivered[row] = qty.clamp(0, line.qty).toDouble();
+    _notify();
+  }
+
+  /// Why the partial quantities can't be sent yet (null when they can).
+  String? get itemsProblem {
+    if (!isPartial) return null;
+    final lines = _job.lines;
+    if (lines.isEmpty) return 'This delivery has no items';
+    if (lines.every((l) => deliveredQty(l.row) >= l.qty)) return 'Everything was delivered — choose Delivered';
+    if (lines.every((l) => deliveredQty(l.row) <= 0)) return 'Nothing was delivered — fail the delivery instead';
+    return null;
+  }
+
+  /// What stays with the rider, for the summary.
+  List<({String name, String uom, double left})> get itemsLeft => [
+        for (final l in _job.lines)
+          if (l.qty - deliveredQty(l.row) > 0) (name: l.itemName, uom: l.uom, left: l.qty - deliveredQty(l.row)),
+      ];
+
+  /// `items` for a partial delivery: every job item, exactly once.
+  List<Map<String, dynamic>> get itemsPayload => [
+        for (final l in _job.lines) {'item': l.row, 'delivered_qty': deliveredQty(l.row)},
+      ];
+
+  // --- evidence --------------------------------------------------------------
+
+  /// Why the delivery can't be confirmed yet because of photos or signature
+  /// (null when it can).
+  String? get evidenceProblem {
+    final pending = uploads.pending;
+    if (pending > 0) return 'Waiting for $pending upload${pending == 1 ? '' : 's'} to finish…';
+    if (uploads.failed > 0) return 'Retry or remove the upload that failed';
+    if (rules.photoRequired && uploads.photoUrls.isEmpty) return 'Take at least one photo of the delivered goods.';
+    if (rules.signatureRequired && uploads.signatureUrl == null) return 'Ask the customer to sign.';
+    return null;
+  }
+
+  /// Ready to submit (apart from the code, when one is needed).
+  bool get canConfirm => formValid && evidenceProblem == null;
 
   /// A code sent earlier for this job that hasn't expired yet.
   bool get hasLiveCode => _memory.current(_job.id, now()) != null;
@@ -180,6 +253,7 @@ class CompletionController extends ChangeNotifier {
       }
       await sendCode();
     } else {
+      if (evidenceProblem != null) return;
       await _submit(null);
     }
   }
@@ -215,7 +289,7 @@ class CompletionController extends ChangeNotifier {
   /// Confirms with the code the customer read out. A new tap is a new attempt
   /// with a new client_event_id.
   Future<void> submitCode(String code) async {
-    if (!canSubmitCode || code.length != rules.otpLength) return;
+    if (!canSubmitCode || code.length != rules.otpLength || evidenceProblem != null) return;
     await _submit(code);
   }
 
@@ -292,6 +366,9 @@ class CompletionController extends ChangeNotifier {
       tappedAt: tappedAt,
       lat: position?.lat,
       lng: position?.lng,
+      photoUrls: uploads.photoUrls,
+      signatureUrl: uploads.signatureUrl,
+      items: isPartial ? itemsPayload : null,
     );
     await _sendSubmission(submission);
   }
@@ -357,6 +434,12 @@ class CompletionController extends ChangeNotifier {
       case CompletionErrorKind.otpRequired:
         _job = _job.copyWithOtpRequired(true);
         _allowedByDispatcher = false;
+      case CompletionErrorKind.evidence:
+      case CompletionErrorKind.items:
+      case CompletionErrorKind.fileRejected:
+      case CompletionErrorKind.uploadLimit:
+        // Checked before the code, so the code is still good: fix and confirm.
+        _screen = CompletionScreen.form;
       case CompletionErrorKind.conflict:
         _exitWith(CompletionExit.conflict, e.message, e.jobStatus);
       case CompletionErrorKind.forbidden:
@@ -401,6 +484,9 @@ class CompletionController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _retry = null;
+    uploads
+      ..removeListener(_notify)
+      ..dispose();
     super.dispose();
   }
 }

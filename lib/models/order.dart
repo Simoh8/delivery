@@ -6,14 +6,37 @@ class NoteItem {
   final double qty;
   final double rate;
 
-  NoteItem({required this.itemName, required this.qty, required this.rate});
+  /// The job's item row (`items[].name`), used in proof-of-delivery `items`.
+  final String row;
+  final String uom;
+
+  /// Filled once the job is completed.
+  final double deliveredQty;
+  final double undeliveredQty;
+
+  NoteItem({
+    required this.itemName,
+    required this.qty,
+    required this.rate,
+    this.row = '',
+    this.uom = '',
+    this.deliveredQty = 0,
+    this.undeliveredQty = 0,
+  });
 
   factory NoteItem.fromJson(Map<String, dynamic> json) => NoteItem(
     itemName: json['item_name'] ?? '',
     qty: (json['qty'] ?? 0).toDouble(),
     rate: (json['rate'] ?? 0).toDouble(),
+    row: json['name']?.toString() ?? '',
+    uom: json['uom']?.toString() ?? '',
+    deliveredQty: (json['delivered_qty'] ?? 0).toDouble(),
+    undeliveredQty: (json['undelivered_qty'] ?? 0).toDouble(),
   );
 }
+
+/// A quantity without a trailing ".0" (2.0 → "2", 2.5 → "2.5").
+String formatQty(double q) => q == q.roundToDouble() ? q.toInt().toString() : q.toString();
 
 class StopModel {
   final String id;
@@ -66,6 +89,10 @@ class OrderItemModel {
   /// (false when codes are off, or a dispatcher allowed it without one).
   final bool otpRequired;
 
+  /// After a Partially Delivered completion: `Pending` while the rider still
+  /// has the undelivered items, then `Returned`. Null otherwise.
+  final String? returnStatus;
+
   const OrderItemModel({
     required this.id,
     required this.customerName,
@@ -81,7 +108,14 @@ class OrderItemModel {
     required this.items,
     this.allowedActions = const [],
     this.otpRequired = false,
+    this.returnStatus,
   });
+
+  /// The job's item lines.
+  List<NoteItem> get lines => items.isEmpty ? const [] : items.first.noteItems;
+
+  /// Undelivered items the rider still has to bring back to the store.
+  bool get hasPendingReturn => returnStatus == 'Pending';
 
   /// This job in a new [newStatus] (after a lifecycle action). The old
   /// allowed_actions no longer apply, so they're dropped.
@@ -89,7 +123,17 @@ class OrderItemModel {
 
   OrderItemModel copyWithOtpRequired(bool value) => _copy(otpRequired: value);
 
-  OrderItemModel _copy({String? status, List<String>? allowedActions, bool? otpRequired}) => OrderItemModel(
+  /// After return_items; its allowed_actions no longer apply.
+  OrderItemModel copyWithReturnStatus(String? value) =>
+      _copy(returnStatus: value, clearReturnStatus: value == null, allowedActions: const []);
+
+  OrderItemModel _copy({
+    String? status,
+    List<String>? allowedActions,
+    bool? otpRequired,
+    String? returnStatus,
+    bool clearReturnStatus = false,
+  }) => OrderItemModel(
         id: id,
         customerName: customerName,
         customerPhone: customerPhone,
@@ -104,6 +148,7 @@ class OrderItemModel {
         items: items,
         allowedActions: allowedActions ?? this.allowedActions,
         otpRequired: otpRequired ?? this.otpRequired,
+        returnStatus: clearReturnStatus ? null : (returnStatus ?? this.returnStatus),
       );
 
   String get formattedAmount => '\$${amount.toStringAsFixed(2)}';
@@ -156,6 +201,7 @@ class OrderItemModel {
       status: _str(j['status']),
       allowedActions: (j['allowed_actions'] as List<dynamic>? ?? []).map((a) => a.toString()).toList(),
       otpRequired: j['otp_required'] == true || j['otp_required'] == 1,
+      returnStatus: j['return_status']?.toString(),
       items: [
         OrderItem(
           id: _str(j['delivery_note']),

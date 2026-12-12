@@ -45,6 +45,7 @@ class ApiClient {
   ApiClient._();
 
   static const _timeout = Duration(seconds: 15);
+  static const _uploadTimeout = Duration(seconds: 60);
   static const _getRetries = 2;
   static const _refreshMargin = Duration(seconds: 60);
 
@@ -73,6 +74,32 @@ class ApiClient {
         .timeout(_timeout);
     if (response.statusCode == 401) {
       // Renew the session so the user's next try works, but never resend.
+      if (!await _refreshOnce()) throw await _expire();
+      throw ApiException('Your session was renewed. Please try again.', statusCode: 401);
+    }
+    return _decode(response);
+  }
+
+  /// Multipart POST for file uploads, reporting upload progress (0..1). Sent
+  /// once: on a 401 the session is renewed and the caller gets an error to
+  /// retry, like [post].
+  static Future<Map<String, dynamic>> postMultipart(
+    String path, {
+    required Map<String, String> fields,
+    required String fileField,
+    required List<int> bytes,
+    required String filename,
+    void Function(double progress)? onProgress,
+  }) async {
+    final headers = await _authHeaders()
+      ..remove('Content-Type');
+    final request = _ProgressMultipartRequest('POST', AppConstants.uri(path), onProgress)
+      ..headers.addAll(headers)
+      ..fields.addAll(fields)
+      ..files.add(http.MultipartFile.fromBytes(fileField, bytes, filename: filename));
+    final streamed = await request.send().timeout(_uploadTimeout);
+    final response = await http.Response.fromStream(streamed).timeout(_uploadTimeout);
+    if (response.statusCode == 401) {
       if (!await _refreshOnce()) throw await _expire();
       throw ApiException('Your session was renewed. Please try again.', statusCode: 401);
     }
@@ -200,5 +227,27 @@ class ApiClient {
       } catch (_) {}
     }
     return 'Request failed ($status)';
+  }
+}
+
+/// A multipart request that reports how much of its body has been handed to
+/// the connection.
+class _ProgressMultipartRequest extends http.MultipartRequest {
+  _ProgressMultipartRequest(super.method, super.url, this.onProgress);
+
+  final void Function(double progress)? onProgress;
+
+  @override
+  http.ByteStream finalize() {
+    final body = super.finalize();
+    final total = contentLength;
+    var sent = 0;
+    return http.ByteStream(body.transform(StreamTransformer.fromHandlers(
+      handleData: (List<int> chunk, EventSink<List<int>> sink) {
+        sent += chunk.length;
+        if (total > 0) onProgress?.call(sent / total);
+        sink.add(chunk);
+      },
+    )));
   }
 }

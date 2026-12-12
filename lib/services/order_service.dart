@@ -61,12 +61,20 @@ class OrderService {
         .toList());
   }
 
+  /// Jobs whose undelivered items the rider still has, and how many units.
+  static ({List<OrderItemModel> jobs, double units}) pendingReturns(List<OrderItemModel> jobs) {
+    final pending = jobs.where((j) => j.hasPendingReturn).toList();
+    final units = pending.expand((j) => j.lines).fold<double>(0, (n, l) => n + l.undeliveredQty);
+    return (jobs: pending, units: units);
+  }
+
   /// Active jobs first, in [JobStatus.activeOrder] and earliest first; then
   /// everything else, newest first.
   static List<OrderItemModel> sortForRider(List<OrderItemModel> jobs) {
     const active = JobStatus.activeOrder;
     int rank(OrderItemModel j) {
-      final i = active.indexOf(j.status);
+      // Undelivered items still with the rider rank like a Failed job.
+      final i = active.indexOf(j.hasPendingReturn ? 'Failed' : j.status);
       return i < 0 ? active.length : i;
     }
 

@@ -22,6 +22,10 @@
 		<string>????</string>
 		<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
+		<key>NSCameraUsageDescription</key>
+		<string>Take photos of delivered goods as proof of delivery.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Choose a proof-of-delivery photo when the camera isn't available.</string>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<key>UILaunchStoryboardName</key>

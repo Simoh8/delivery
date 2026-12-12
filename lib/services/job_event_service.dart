@@ -42,16 +42,27 @@ class JobEventResult {
   /// True when the backend had already applied this client_event_id.
   final bool duplicate;
 
-  const JobEventResult(this.outcome, {this.message = '', this.status, this.duplicate = false});
+  /// The job's return_status from the response (e.g. `Returned`).
+  final String? returnStatus;
+
+  const JobEventResult(
+    this.outcome, {
+    this.message = '',
+    this.status,
+    this.duplicate = false,
+    this.returnStatus,
+  });
 
   /// From a 2xx response body.
   factory JobEventResult.fromResponse(Map<String, dynamic> body) {
     final msg = body['message'];
     if (msg is Map && msg['ok'] == true && msg['job'] is Map) {
+      final job = msg['job'] as Map;
       return JobEventResult(
         JobEventOutcome.success,
-        status: (msg['job'] as Map)['status']?.toString(),
+        status: job['status']?.toString(),
         duplicate: msg['duplicate'] == true,
+        returnStatus: job['return_status']?.toString(),
       );
     }
     // Unreadable success body: the action may have applied, and resending the

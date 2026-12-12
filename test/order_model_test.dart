@@ -141,6 +141,28 @@ void main() {
     ]);
   });
 
+  test('pending returns: rank with Failed, and count undelivered units', () {
+    OrderItemModel job(String id, String status, {String? ret, double left = 0}) => OrderItemModel.fromDeliveryJob({
+          'name': id,
+          'status': status,
+          'return_status': ret,
+          'scheduled_date': '2026-12-10',
+          'items': [
+            {'name': '$id-r', 'item_name': 'X', 'qty': 5.0, 'undelivered_qty': left},
+          ],
+        });
+    final jobs = [
+      job('delivered', 'Delivered'),
+      job('partial-returned', 'Partially Delivered', ret: 'Returned'),
+      job('partial-pending', 'Partially Delivered', ret: 'Pending', left: 2),
+      job('assigned', 'Assigned'),
+    ];
+    expect(OrderService.sortForRider(jobs).map((j) => j.id).take(2), ['partial-pending', 'assigned']);
+    final r = OrderService.pendingReturns(jobs);
+    expect(r.jobs.map((j) => j.id), ['partial-pending']);
+    expect(r.units, 2);
+  });
+
   test('AppConstants.uri joins paths without double slashes', () {
     expect(AppConstants.uri('/api/method/x').path, '/api/method/x');
     expect(AppConstants.uri('api/method/x').path, '/api/method/x');

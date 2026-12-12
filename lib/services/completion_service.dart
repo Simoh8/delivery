@@ -29,6 +29,31 @@ class CompletionService {
     return PodResult.fromResponse(body);
   }
 
+  /// Uploads one photo or signature (rider_api.upload_pod_file) and returns
+  /// its `file_url`. [kind] is `photo` or `signature`.
+  static Future<String> uploadPodFile(
+    String deliveryJob,
+    String kind,
+    List<int> bytes,
+    String filename,
+    void Function(double progress) onProgress,
+  ) async {
+    final body = await ApiClient.rider(() => ApiClient.postMultipart(
+          AppConstants.uploadPodFileEndpoint,
+          fields: {'delivery_job': deliveryJob, 'kind': kind},
+          fileField: 'file',
+          bytes: bytes,
+          filename: filename,
+          onProgress: onProgress,
+        ));
+    final msg = body['message'];
+    final url = msg is Map ? msg['file_url'] : null;
+    if (msg is! Map || msg['ok'] != true || url is! String || url.isEmpty) {
+      throw ApiException('Unexpected response — try again');
+    }
+    return url;
+  }
+
   /// The job fresh from the server, to pick up a dispatcher's override.
   static Future<OrderItemModel?> reloadJob(String deliveryJob) => OrderService.fetchJob(deliveryJob);
 }

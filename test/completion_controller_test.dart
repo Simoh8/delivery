@@ -14,7 +14,14 @@ import 'package:delivery/state/completion_controller.dart';
 final t0 = DateTime.utc(2026, 12, 4, 11, 20);
 
 OrderItemModel arrivedJob({bool otpRequired = true, String status = 'Arrived'}) =>
-    OrderItemModel.fromDeliveryJob({'name': 'DJ-1', 'status': status, 'otp_required': otpRequired});
+    OrderItemModel.fromDeliveryJob({
+      'name': 'DJ-1',
+      'status': status,
+      'otp_required': otpRequired,
+      'items': [
+        {'name': 'r1', 'item_name': 'Crate', 'qty': 2.0, 'uom': 'Nos'},
+      ],
+    });
 
 OtpSendInfo sent({int sendsLeft = 4, DateTime? at}) {
   final base = at ?? t0;
@@ -94,7 +101,9 @@ void main() {
       expect(c.formValid, isFalse);
       c.updateForm(recipientName: 'Jane');
       expect(c.formValid, isTrue);
-      c.updateForm(outcome: 'Partially Delivered');
+      c
+        ..updateForm(outcome: 'Partially Delivered')
+        ..setDelivered('r1', 1);
       expect(c.formValid, isFalse);
       c.updateForm(notes: '1 crate short');
       expect(c.formValid, isTrue);
@@ -378,7 +387,8 @@ void main() {
   test('Partially delivered shows its own confirmation', () async {
     api.podAnswers.add(const PodResult(status: 'Partially Delivered'));
     final c = flow(otpRequired: false)
-      ..updateForm(recipientName: 'Jane', outcome: 'Partially Delivered', notes: '1 crate short');
+      ..updateForm(recipientName: 'Jane', outcome: 'Partially Delivered', notes: '1 crate short')
+      ..setDelivered('r1', 1);
     await c.proceed();
     expect(api.submissions.single.toJson(), containsPair('outcome', 'Partially Delivered'));
     expect(api.submissions.single.toJson(), containsPair('notes', '1 crate short'));

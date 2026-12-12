@@ -32,6 +32,7 @@ class AppConstants {
   static const String submitJobEventEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.submit_job_event';
   static const String requestDeliveryOtpEndpoint =
       '/api/method/ledgerctrl.ledgerctrl.api.rider_api.request_delivery_otp';
+  static const String uploadPodFileEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.upload_pod_file';
   static const String submitProofOfDeliveryEndpoint =
       '/api/method/ledgerctrl.ledgerctrl.api.delivery_ops_api.submit_proof_of_delivery';
 
