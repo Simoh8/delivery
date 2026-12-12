@@ -1,16 +1,34 @@
 # delivery
 
-A new Flutter project.
+Rider app for the Delivery Management system (ERPNext / ledgerctrl backend).
 
-## Getting Started
+## Running the app
 
-This project is a starting point for a Flutter application.
+The backend URL and the Google Maps key come from build configuration, never
+from the code.
 
-A few resources to get you started if this is your first Flutter project:
+```bash
+flutter pub get
+flutter run \
+  --dart-define=API_BASE_URL=http://127.0.0.1:8010 \
+  --dart-define=GOOGLE_MAPS_KEY=<your Maps key>
+```
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+- `API_BASE_URL`: the ERPNext site. Use your machine's LAN IP (not `127.0.0.1`)
+  when running on a phone or the Android emulator.
+- `GOOGLE_MAPS_KEY`: used for the route line on the job screen (Directions API).
+  Without it the map shows the markers but no route.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+**Android** also needs the key for the map itself. Add this line to
+`android/local.properties` (not committed):
+
+```properties
+MAPS_API_KEY=<your Maps key>
+```
+
+or pass it as a Gradle property (`-PMAPS_API_KEY=...`, or `MAPS_API_KEY=...` in
+`~/.gradle/gradle.properties`). Without it the app builds, but the map stays blank.
+
+**iOS** doesn't set a Maps key yet (see `BACKLOG.md`).
+
+Tests: `flutter test`. Lints: `flutter analyze`.

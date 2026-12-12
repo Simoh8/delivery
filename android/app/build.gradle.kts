@@ -1,3 +1,16 @@
+import java.util.Properties
+
+// Google Maps key, kept out of git: a Gradle property (-PMAPS_API_KEY=... or
+// ~/.gradle/gradle.properties) or MAPS_API_KEY=... in android/local.properties.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val mapsApiKey: String =
+    (project.findProperty("MAPS_API_KEY") as String?)
+        ?: localProperties.getProperty("MAPS_API_KEY")
+        ?: ""
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -31,6 +44,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     buildTypes {

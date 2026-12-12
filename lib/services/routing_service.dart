@@ -1,15 +1,24 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 
 class RouteService {
-  static const String _apiKey = 'AIzaSyClcVmsDzi8fZ_pXoIzBqZHhXj7_Yvund0'; // secure this
+  /// From `--dart-define=GOOGLE_MAPS_KEY=...`; empty when not set.
+  static const String _apiKey = String.fromEnvironment('GOOGLE_MAPS_KEY');
+
+  static bool get isConfigured => _apiKey.isNotEmpty;
 
   static Future<List<LatLng>> getDetailedRoutePolyline({
     required LatLng origin,
     required LatLng destination,
     List<LatLng> waypoints = const [],
   }) async {
+    if (!isConfigured) {
+      // No key: the map still shows the markers, just no route line.
+      if (kDebugMode) debugPrint('GOOGLE_MAPS_KEY is not set: skipping the route line.');
+      return const [];
+    }
     final waypointStr = waypoints.isNotEmpty
         ? '&waypoints=${waypoints.map((w) => '${w.latitude},${w.longitude}').join('|')}'
         : '';
