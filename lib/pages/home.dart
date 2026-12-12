@@ -4,14 +4,17 @@ import 'package:delivery/widgets/order_item_card.dart';
 import 'package:delivery/models/order.dart';
 import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/models/delivery_run.dart';
+import 'package:delivery/models/rider_profile.dart';
 import 'package:delivery/pages/transactions_page.dart';
 import 'package:delivery/pages/messages_page.dart';
 import 'package:delivery/pages/profile_page.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/services/rider_service.dart';
 import 'package:delivery/services/run_service.dart';
 import 'package:delivery/state/availability_controller.dart';
 import 'package:delivery/utils/logout_helper.dart';
 import 'package:delivery/widgets/availability_selector.dart';
+import 'package:delivery/widgets/rider_details.dart';
 import 'package:delivery/widgets/run_card.dart';
 
 class HomePage extends StatefulWidget {
@@ -31,6 +34,9 @@ class _HomePageState extends State<HomePage> {
   bool _runsLoading = false;
   bool _runsFailed = false;
 
+  /// For the licence warning; null until loaded (a failure just hides it).
+  RiderProfile? _profile;
+
   final List<Widget> _pages = [
     Container(),
     const TransactionsPage(),
@@ -44,6 +50,16 @@ class _HomePageState extends State<HomePage> {
     _ordersFuture = OrderService.getAssignedOrders();
     _availability.load();
     _loadRuns();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final profile = await RiderService.getProfile();
+      if (mounted) setState(() => _profile = profile);
+    } catch (_) {
+      // The banner is a nice-to-have; the Profile tab shows any error.
+    }
   }
 
   Future<void> _loadRuns() async {
@@ -121,6 +137,7 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildLicenceBanner(),
             AvailabilitySelector(controller: _availability),
             const SizedBox(height: 16),
             _buildRunsSection(),
@@ -296,7 +313,29 @@ class _HomePageState extends State<HomePage> {
       orders.catchError((_) => <OrderItemModel>[]),
       _availability.load(),
       _loadRuns(),
+      _loadProfile(),
     ]);
+  }
+
+  /// Warns when the driving licence expires soon or has expired; opens Profile.
+  Widget _buildLicenceBanner() {
+    final p = _profile;
+    if (p == null || !p.licenceState.needsWarning) return const SizedBox.shrink();
+    final badge = p.licenceBadge;
+    final color = badgeColor(badge.tone);
+    final expired = p.licenceState == LicenceState.expired;
+    return Card(
+      color: color.withValues(alpha: 0.12),
+      margin: const EdgeInsets.only(bottom: 16),
+      child: ListTile(
+        key: const Key('licence-banner'),
+        leading: Icon(Icons.warning_amber, color: color),
+        title: Text('Driving licence: ${badge.label.toLowerCase()}'),
+        subtitle: Text(expired ? "You won't get new deliveries until it's renewed." : 'Renew it before it expires.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => setState(() => _currentIndex = 3),
+      ),
+    );
   }
 
   Widget _buildRunsSection() {

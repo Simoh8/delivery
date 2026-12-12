@@ -4,6 +4,9 @@ import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/ApiService.dart';
 import 'package:delivery/models/user_info.dart';
 import 'package:delivery/constants/app_constants.dart';
+import 'package:delivery/models/rider_profile.dart';
+import 'package:delivery/services/rider_service.dart';
+import 'package:delivery/widgets/rider_details.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -16,6 +19,12 @@ class _ProfilePageState extends State<ProfilePage> {
   UserInfo? userInfo;
   bool loading = true;
 
+  // Rider profile, licence and equipment (read-only).
+  RiderProfile? _rider;
+  List<EquipmentItem>? _equipment;
+  bool _riderLoading = true;
+  String? _riderError;
+
   final TextEditingController firstNameController = TextEditingController();
   final TextEditingController middleNameController = TextEditingController();
   final TextEditingController lastNameController = TextEditingController();
@@ -26,6 +35,53 @@ class _ProfilePageState extends State<ProfilePage> {
     super.initState();
     _loadFromCache();
     _fetchAndUpdateUserInfo();
+    _loadRider();
+  }
+
+  /// Profile first (it carries assigned_equipment as a fallback), then the
+  /// equipment list.
+  Future<void> _loadRider() async {
+    setState(() {
+      _riderLoading = true;
+      _riderError = null;
+    });
+    RiderProfile? profile;
+    try {
+      profile = await RiderService.getProfile();
+    } catch (e) {
+      if (mounted) setState(() => _riderError = "Couldn't load your rider profile");
+    }
+    List<EquipmentItem>? equipment;
+    try {
+      equipment = await RiderService.equipmentOr(profile);
+    } catch (_) {
+      equipment = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      if (profile != null) _rider = profile;
+      if (equipment != null) _equipment = equipment;
+      _riderLoading = false;
+    });
+  }
+
+  Future<void> _refreshAll() => Future.wait([_fetchAndUpdateUserInfo(), _loadRider()]);
+
+  List<Widget> _riderSections() {
+    final rider = _rider;
+    final equipment = _equipment;
+    return [
+      if (_riderLoading && rider == null) const Center(child: CircularProgressIndicator()),
+      if (_riderError != null && rider == null)
+        Card(
+          child: ListTile(
+            title: Text(_riderError!),
+            trailing: TextButton(onPressed: _loadRider, child: const Text('Retry')),
+          ),
+        ),
+      if (rider != null) RiderDetailsCard(profile: rider),
+      if (equipment != null) EquipmentSection(items: equipment),
+    ];
   }
 
   Future<void> _loadFromCache() async {
@@ -195,11 +251,15 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
+      body: RefreshIndicator(
+        onRefresh: _refreshAll,
+        child: ListView(
+          padding: const EdgeInsets.all(16.0),
+          children: [
+            if (loading)
+              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+            else
+              Column(
           children: [
             CircleAvatar(
               radius: 50,
@@ -225,6 +285,10 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
             const SizedBox(height: 24),
             _buildProfileCard(theme),
+          ],
+              ),
+            const SizedBox(height: 16),
+            ..._riderSections(),
           ],
         ),
       ),
