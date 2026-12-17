@@ -11,10 +11,12 @@ import 'package:delivery/pages/profile_page.dart';
 import 'package:delivery/services/order_service.dart';
 import 'package:delivery/services/rider_service.dart';
 import 'package:delivery/services/run_service.dart';
+import 'package:delivery/services/tracking_service.dart';
 import 'package:delivery/state/availability_controller.dart';
 import 'package:delivery/utils/logout_helper.dart';
 import 'package:delivery/widgets/availability_selector.dart';
 import 'package:delivery/widgets/rider_details.dart';
+import 'package:delivery/widgets/location_explainer.dart';
 import 'package:delivery/widgets/run_card.dart';
 
 class HomePage extends StatefulWidget {
@@ -24,7 +26,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _currentIndex = 0;
   late Future<List<OrderItemModel>> _ordersFuture;
   final _availability = AvailabilityController();
@@ -51,6 +53,20 @@ class _HomePageState extends State<HomePage> {
     _availability.load();
     _loadRuns();
     _loadProfile();
+    WidgetsBinding.instance.addObserver(this);
+    TrackingService.instance
+      ..onJobsChanged = _refreshData
+      ..addListener(_onTracking);
+  }
+
+  void _onTracking() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from Settings: permission or location services may have changed.
+    if (state == AppLifecycleState.resumed) TrackingService.instance.recheck();
   }
 
   Future<void> _loadProfile() async {
@@ -86,6 +102,10 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    TrackingService.instance
+      ..removeListener(_onTracking)
+      ..onJobsChanged = null;
     _availability.dispose();
     super.dispose();
   }
@@ -99,6 +119,17 @@ class _HomePageState extends State<HomePage> {
         title: const Text('Delivery Trips Dashboard'),
         centerTitle: true,
         actions: [
+          if (TrackingService.instance.sharing)
+            IconButton(
+              key: const Key('tracking-indicator'),
+              icon: const Icon(Icons.my_location, color: Colors.green),
+              tooltip: 'Sharing location',
+              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(TrackingService.instance.gpsJobId == null
+                    ? 'Sharing your location while you have goods'
+                    : 'Sharing your location while delivering ${TrackingService.instance.gpsJobId}'),
+              )),
+            ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Logout',
@@ -137,6 +168,7 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildLocationBanner(),
             _buildLicenceBanner(),
             AvailabilitySelector(controller: _availability),
             const SizedBox(height: 16),
@@ -315,6 +347,32 @@ class _HomePageState extends State<HomePage> {
       _loadRuns(),
       _loadProfile(),
     ]);
+  }
+
+  /// Goods are held but location can't be shared.
+  Widget _buildLocationBanner() {
+    final tracking = TrackingService.instance;
+    final block = tracking.block;
+    if (block == null) return const SizedBox.shrink();
+    final (title, action) = switch (block) {
+      TrackingBlock.servicesOff => ('Location is turned off on this phone', tracking.openLocationSettings),
+      TrackingBlock.permissionForever => ("Location off — the store can't see your progress", tracking.openSettings),
+      TrackingBlock.permission => (
+          "Location off — the store can't see your progress",
+          () => tracking.ensurePermission(explain: () => showLocationExplainer(context)),
+        ),
+    };
+    return Card(
+      color: Colors.orange.shade50,
+      margin: const EdgeInsets.only(bottom: 16),
+      child: ListTile(
+        key: const Key('location-off-banner'),
+        leading: const Icon(Icons.location_disabled, color: Colors.orange),
+        title: Text(title),
+        subtitle: Text(block == TrackingBlock.permission ? 'Tap to turn on location sharing.' : 'Tap to open settings.'),
+        onTap: action,
+      ),
+    );
   }
 
   /// Warns when the driving licence expires soon or has expired; opens Profile.

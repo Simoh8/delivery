@@ -5,6 +5,7 @@ import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/models/order.dart';
 import 'package:delivery/services/api_client.dart';
 import 'package:delivery/services/session_manager.dart';
+import 'package:delivery/services/tracking_service.dart';
 
 class OrderService {
   /// The logged-in rider's Delivery Jobs (rider_api.get_my_deliveries).
@@ -24,7 +25,7 @@ class OrderService {
       final jobs = (msg['data'] as List).cast<Map<String, dynamic>>();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(cacheKey, jsonEncode(jobs));
-      return sortForRider(jobs.map(OrderItemModel.fromDeliveryJob).toList());
+      return _track(sortForRider(jobs.map(OrderItemModel.fromDeliveryJob).toList()));
     } on ApiException catch (e) {
       if (e.isAuthError) rethrow;
       return _fromCache(cacheKey, e);
@@ -55,10 +56,16 @@ class OrderService {
     final prefs = await SharedPreferences.getInstance();
     final cached = prefs.getString(cacheKey);
     if (cached == null) throw error;
-    return sortForRider((jsonDecode(cached) as List)
+    return _track(sortForRider((jsonDecode(cached) as List)
         .cast<Map<String, dynamic>>()
         .map(OrderItemModel.fromDeliveryJob)
-        .toList());
+        .toList()));
+  }
+
+  /// Location sharing follows the rider's jobs.
+  static List<OrderItemModel> _track(List<OrderItemModel> jobs) {
+    TrackingService.instance.updateJobs(jobs);
+    return jobs;
   }
 
   /// Jobs whose undelivered items the rider still has, and how many units.

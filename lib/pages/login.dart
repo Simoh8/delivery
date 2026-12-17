@@ -7,7 +7,6 @@ import 'package:delivery/components/input_textfield.dart';
 import 'package:delivery/pages/home.dart';
 import 'package:delivery/services/api_client.dart';
 import 'package:delivery/services/auth_service.dart';
-import 'package:delivery/services/location_service.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -61,9 +60,6 @@ class _LoginState extends State<Login> {
       _showErrorDialog(context, error);
       return;
     }
-
-    await LocationService.requestPermissionIfNeeded();
-    if (!context.mounted) return;
 
     Navigator.pushReplacement(
       context,

@@ -27,6 +27,7 @@ class AppConstants {
   static const String myProfileEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_my_profile';
   static const String myDeliveriesEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_my_deliveries';
   static const String myRunsEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_my_runs';
+  static const String updateLocationEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.update_location';
   static const String myEquipmentEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_my_equipment';
   static const String availabilityEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.get_availability';
   static const String setAvailabilityEndpoint = '/api/method/ledgerctrl.ledgerctrl.api.rider_api.set_availability';

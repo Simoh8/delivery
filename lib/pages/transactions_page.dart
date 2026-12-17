@@ -9,13 +9,14 @@ import 'package:delivery/services/job_event_service.dart';
 import 'package:delivery/services/lifecycle_meta_service.dart';
 import 'package:delivery/services/location_service.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/services/tracking_service.dart';
 import 'package:delivery/state/completion_controller.dart';
 import 'package:delivery/widgets/job_action_bar.dart';
 import 'package:delivery/widgets/job_action_dialogs.dart';
+import 'package:delivery/widgets/location_explainer.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'dart:async';
 import 'package:delivery/services/routing_service.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:geolocator/geolocator.dart';
 
 
@@ -433,11 +434,13 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
 
   Future<void> _prepareMapData() async {
-    await _handleLocationPermission();
-
-    final position = await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-    );
+    // Never asks for permission here (it's asked at Start delivery): without
+    // it the map shows the stops, but not the rider or a route.
+    final position = await LocationService.quickFix();
+    if (position == null) {
+      _showStopsOnly();
+      return;
+    }
 
     final currentLatLng = LatLng(position.latitude, position.longitude);
     _currentLocation = currentLatLng;
@@ -560,6 +563,12 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     }
     if (!mounted || _busyAction != null) return;
 
+    if (action == JobActions.start) {
+      // Asked here, never at login. Refusing doesn't stop the delivery.
+      await TrackingService.instance.ensurePermission(explain: () => showLocationExplainer(context));
+      if (!mounted || _busyAction != null) return;
+    }
+
     final tappedAt = DateTime.now();
     setState(() => _busyAction = action);
     // Optional; only when permission is already granted.
@@ -596,11 +605,13 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         show(JobActions.styles[event.action]?.done ?? 'Saved');
         if (event.action == JobActions.reject) {
           // The job goes back to dispatch and is no longer this rider's.
+          TrackingService.instance.removeJob(_job.id);
           Navigator.of(context).pop();
         } else {
           _applyStatus(result.status);
           if (event.action == JobActions.returnItems) {
             setState(() => _job = _job.copyWithReturnStatus(result.returnStatus ?? 'Returned'));
+            TrackingService.instance.updateJob(_job);
           }
           _refreshJob();
         }
@@ -611,6 +622,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         _refreshJob();
       case JobEventOutcome.forbidden:
       case JobEventOutcome.notFound:
+        TrackingService.instance.removeJob(_job.id);
         widget.onChanged?.call();
         show(result.message);
         Navigator.of(context).pop();
@@ -675,6 +687,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Future<void> _refreshJob() async {
     try {
       final fresh = await OrderService.fetchJob(_job.id);
+      if (fresh != null) TrackingService.instance.updateJob(fresh);
       if (fresh != null && mounted) setState(() => _job = fresh);
     } catch (_) {
       // Keep what we have; the list refresh will catch up.
@@ -684,15 +697,23 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   void _applyStatus(String? status) {
     if (status == null || status.isEmpty || status == _job.status) return;
     setState(() => _job = _job.copyWithStatus(status));
+    TrackingService.instance.updateJob(_job);
   }
 
-  Future<void> _handleLocationPermission() async {
-    if (await Permission.location.isGranted) return;
-
-    final status = await Permission.location.request();
-    if (!status.isGranted) {
-      throw Exception("Location permission denied.");
-    }
+  /// Stop markers only (no current position).
+  void _showStopsOnly() {
+    if (!mounted) return;
+    setState(() {
+      _markers = {
+        for (final stop in widget.order.items)
+          if (stop.latitude != null && stop.longitude != null && stop.latitude != 0 && stop.longitude != 0)
+            Marker(
+              markerId: MarkerId(stop.id),
+              position: LatLng(stop.latitude!, stop.longitude!),
+              infoWindow: InfoWindow(title: stop.name, snippet: stop.description),
+            ),
+      };
+    });
   }
 
   @override

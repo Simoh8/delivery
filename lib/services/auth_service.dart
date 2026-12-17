@@ -4,6 +4,7 @@ import 'package:delivery/services/completion_service.dart';
 import 'package:delivery/services/lifecycle_meta_service.dart';
 import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/token_storage.dart';
+import 'package:delivery/services/tracking_service.dart';
 
 class AuthService {
   AuthService._();
@@ -15,6 +16,7 @@ class AuthService {
   /// revoked) and refused.
   static Future<void> login(String usr, String password) async {
     OtpSendMemory.shared.clear();
+    await TrackingService.instance.reset();
     await SessionManager.clearAll();
 
     final body = await ApiClient.postPublic(AppConstants.loginEndpoint, {
@@ -73,6 +75,7 @@ class AuthService {
       }
     }
     OtpSendMemory.shared.clear();
+    await TrackingService.instance.reset();
     await SessionManager.clearAll();
   }
 }
