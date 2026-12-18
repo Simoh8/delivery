@@ -19,6 +19,9 @@ class LifecycleMeta {
   /// Whether one applies comes from each job's own allowed_actions.
   final Set<String> conditionalActions;
 
+  /// Action → the status it leads to (`actions`).
+  final Map<String, String> actionResults;
+
   const LifecycleMeta({
     required this.allowedActions,
     required this.terminalStatuses,
@@ -26,6 +29,7 @@ class LifecycleMeta {
     required this.failureReasons,
     this.completion = const CompletionRules(),
     this.conditionalActions = const {},
+    this.actionResults = const {},
   });
 
   /// Parses the `data` object of the response.
@@ -39,6 +43,9 @@ class LifecycleMeta {
       completion: CompletionRules.fromJson(data['completion'], podOutcomes),
       conditionalActions: data['conditional_actions'] is Map
           ? (data['conditional_actions'] as Map).keys.map((k) => k.toString()).toSet()
+          : const {},
+      actionResults: data['actions'] is Map
+          ? {for (final e in (data['actions'] as Map).entries) e.key.toString(): e.value.toString()}
           : const {},
     );
   }

@@ -88,6 +88,21 @@ class DeliveryRun {
     return [for (final e in indexed) e.value];
   }
 
+  /// The same run with its stops transformed (e.g. queued actions applied).
+  DeliveryRun withStops(List<OrderItemModel> Function(List<OrderItemModel>) f) => DeliveryRun(
+        id: id,
+        date: date,
+        status: status,
+        vehicle: vehicle,
+        currency: currency,
+        totalStops: totalStops,
+        delivered: delivered,
+        failed: failed,
+        remaining: remaining,
+        codTotal: codTotal,
+        stops: f(stops),
+      );
+
   String get progressLabel => '$delivered of $totalStops delivered';
 
   /// Finished stops (delivered or failed) as a fraction, for the progress bar.

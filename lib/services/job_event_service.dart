@@ -1,6 +1,7 @@
 import 'package:delivery/constants/app_constants.dart';
 import 'package:delivery/models/job_event.dart';
 import 'package:delivery/services/api_client.dart';
+import 'package:delivery/services/outbox.dart';
 
 enum JobEventOutcome {
   /// Applied (or already applied: a replay of the same client_event_id).
@@ -25,6 +26,9 @@ enum JobEventOutcome {
 
   /// The session couldn't be renewed; the app is already going to login.
   sessionExpired,
+
+  /// Offline: saved in the outbox, sent when a connection is back.
+  queued,
 }
 
 class JobEventResult {
@@ -111,14 +115,14 @@ class JobEventResult {
 class JobEventService {
   JobEventService._();
 
-  /// Sends [event] once. Never throws; retry by calling again with the same
-  /// [event].
-  static Future<JobEventResult> submit(JobEvent event) async {
+  /// Sends [event], or queues it in the [Outbox] when offline. Never throws.
+  static Future<JobEventResult> submit(JobEvent event) => Outbox.instance.submitAction(event);
+
+  /// Sends a submit_job_event body once (used by the outbox).
+  static Future<JobEventResult> send(Map<String, dynamic> body) async {
     try {
-      final body = await ApiClient.rider(
-        () => ApiClient.post(AppConstants.submitJobEventEndpoint, event.toJson()),
-      );
-      return JobEventResult.fromResponse(body);
+      final response = await ApiClient.rider(() => ApiClient.post(AppConstants.submitJobEventEndpoint, body));
+      return JobEventResult.fromResponse(response);
     } catch (e) {
       return JobEventResult.fromError(e);
     }

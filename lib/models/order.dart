@@ -104,6 +104,9 @@ class OrderItemModel {
   final String? deliveryBatch;
   final int? stopSequence;
 
+  /// Changed by an action that's queued offline and not on the server yet.
+  final bool pendingSync;
+
   const OrderItemModel({
     required this.id,
     required this.customerName,
@@ -124,7 +127,18 @@ class OrderItemModel {
     this.codExpected = 0,
     this.deliveryBatch,
     this.stopSequence,
+    this.pendingSync = false,
   });
+
+  OrderItemModel copyWithPendingSync(bool value) => _copy(pendingSync: value);
+
+  /// As it will be once a queued action reaches the server.
+  OrderItemModel withPendingAction({String? status, String? returnStatus}) => _copy(
+        status: status,
+        returnStatus: returnStatus,
+        allowedActions: const [],
+        pendingSync: true,
+      );
 
   String get codLabel => formatMoney(codExpected, currency);
 
@@ -150,6 +164,7 @@ class OrderItemModel {
     bool? otpRequired,
     String? returnStatus,
     bool clearReturnStatus = false,
+    bool? pendingSync,
   }) => OrderItemModel(
         id: id,
         customerName: customerName,
@@ -170,6 +185,7 @@ class OrderItemModel {
         codExpected: codExpected,
         deliveryBatch: deliveryBatch,
         stopSequence: stopSequence,
+        pendingSync: pendingSync ?? this.pendingSync,
       );
 
   String get formattedAmount => formatMoney(amount, currency);

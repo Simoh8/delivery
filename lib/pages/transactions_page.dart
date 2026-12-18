@@ -9,6 +9,7 @@ import 'package:delivery/services/job_event_service.dart';
 import 'package:delivery/services/lifecycle_meta_service.dart';
 import 'package:delivery/services/location_service.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/services/outbox.dart';
 import 'package:delivery/services/tracking_service.dart';
 import 'package:delivery/state/completion_controller.dart';
 import 'package:delivery/widgets/job_action_bar.dart';
@@ -353,6 +354,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    Outbox.instance.addListener(_onOutbox);
     LifecycleMetaService.get().then((meta) {
       if (mounted) setState(() => _meta = meta);
     });
@@ -366,8 +368,17 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
   @override
   void dispose() {
+    Outbox.instance.removeListener(_onOutbox);
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// Once this job's queued actions have been sent (or dropped), reload it.
+  void _onOutbox() {
+    if (_job.pendingSync && !Outbox.instance.isPending(_job.id) && !Outbox.instance.syncing) {
+      setState(() => _job = _job.copyWithPendingSync(false));
+      _refreshJob();
+    }
   }
 
   Widget _buildStopItems() {
@@ -641,12 +652,36 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         );
       case JobEventOutcome.sessionExpired:
         break; // ApiClient is already sending the rider to the login screen.
+      case JobEventOutcome.queued:
+        widget.onChanged?.call();
+        show(result.message);
+        if (event.action == JobActions.reject) {
+          TrackingService.instance.removeJob(_job.id);
+          Navigator.of(context).pop();
+        } else {
+          setState(() => _job = _job.withPendingAction(
+                status: Outbox.expectedStatus(event.action, _meta?.actionResults),
+                returnStatus: event.action == JobActions.returnItems ? 'Returned' : null,
+              ));
+          TrackingService.instance.updateJob(_job);
+        }
     }
   }
 
   /// Runs the Complete delivery flow, then applies what happened to this
   /// screen and the list.
   Future<void> _openCompletion() async {
+    // Completing needs the server to see this job as Arrived: send anything
+    // still queued first. The code and photos themselves are never queued.
+    if (Outbox.instance.isPending(_job.id)) await Outbox.instance.sync();
+    if (!mounted) return;
+    if (Outbox.instance.isPending(_job.id)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Completing a delivery needs a connection. Your arrival is saved; '
+            'complete it when you\'re back online.'),
+      ));
+      return;
+    }
     final flow = CompletionController(job: _job, rules: _meta?.completion ?? const CompletionRules());
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompleteDeliveryPage(controller: flow)));
     if (!mounted) {
@@ -736,9 +771,20 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Chip(
-                  avatar: Icon(status.icon, color: status.color, size: 18),
-                  label: Text(status.label),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    Chip(
+                      avatar: Icon(status.icon, color: status.color, size: 18),
+                      label: Text(status.label),
+                    ),
+                    if (_job.pendingSync)
+                      const Chip(
+                        key: Key('pending-sync'),
+                        avatar: Icon(Icons.cloud_upload, size: 18),
+                        label: Text('Pending sync'),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Wrap(

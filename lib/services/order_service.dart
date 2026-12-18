@@ -4,6 +4,8 @@ import 'package:delivery/constants/app_constants.dart';
 import 'package:delivery/constants/job_status.dart';
 import 'package:delivery/models/order.dart';
 import 'package:delivery/services/api_client.dart';
+import 'package:delivery/services/lifecycle_meta_service.dart';
+import 'package:delivery/services/outbox.dart';
 import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/tracking_service.dart';
 
@@ -25,7 +27,8 @@ class OrderService {
       final jobs = (msg['data'] as List).cast<Map<String, dynamic>>();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(cacheKey, jsonEncode(jobs));
-      return _track(sortForRider(jobs.map(OrderItemModel.fromDeliveryJob).toList()));
+      Outbox.instance.kick();
+      return _track(await _withPending(jobs.map(OrderItemModel.fromDeliveryJob).toList()));
     } on ApiException catch (e) {
       if (e.isAuthError) rethrow;
       return _fromCache(cacheKey, e);
@@ -56,10 +59,16 @@ class OrderService {
     final prefs = await SharedPreferences.getInstance();
     final cached = prefs.getString(cacheKey);
     if (cached == null) throw error;
-    return _track(sortForRider((jsonDecode(cached) as List)
+    return _track(await _withPending((jsonDecode(cached) as List)
         .cast<Map<String, dynamic>>()
         .map(OrderItemModel.fromDeliveryJob)
         .toList()));
+  }
+
+  /// Applies actions still waiting in the outbox, then sorts.
+  static Future<List<OrderItemModel>> _withPending(List<OrderItemModel> jobs) async {
+    final meta = await LifecycleMetaService.cached();
+    return sortForRider(Outbox.instance.applyPending(jobs, actionResults: meta?.actionResults));
   }
 
   /// Location sharing follows the rider's jobs.

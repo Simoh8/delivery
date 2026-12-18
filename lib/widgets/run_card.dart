@@ -73,7 +73,8 @@ class RunCard extends StatelessWidget {
         children: [
           Icon(style.icon, color: style.color, size: 18),
           const SizedBox(width: 4),
-          Text(style.label, style: TextStyle(color: style.color, fontSize: 12)),
+          Text(stop.pendingSync ? '${style.label} · pending' : style.label,
+              style: TextStyle(color: style.color, fontSize: 12)),
         ],
       ),
       onTap: () => onOpenStop(stop),

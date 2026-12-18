@@ -40,7 +40,7 @@ class OrderItemCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                order.statusString,
+                order.pendingSync ? '${order.statusString} · pending sync' : order.statusString,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 12,

@@ -2,6 +2,7 @@ import 'package:delivery/constants/app_constants.dart';
 import 'package:delivery/services/api_client.dart';
 import 'package:delivery/services/completion_service.dart';
 import 'package:delivery/services/lifecycle_meta_service.dart';
+import 'package:delivery/services/outbox.dart';
 import 'package:delivery/services/session_manager.dart';
 import 'package:delivery/services/token_storage.dart';
 import 'package:delivery/services/tracking_service.dart';
@@ -17,6 +18,7 @@ class AuthService {
   static Future<void> login(String usr, String password) async {
     OtpSendMemory.shared.clear();
     await TrackingService.instance.reset();
+    await Outbox.instance.clearAll();
     await SessionManager.clearAll();
 
     final body = await ApiClient.postPublic(AppConstants.loginEndpoint, {
@@ -76,6 +78,7 @@ class AuthService {
     }
     OtpSendMemory.shared.clear();
     await TrackingService.instance.reset();
+    await Outbox.instance.clearAll();
     await SessionManager.clearAll();
   }
 }

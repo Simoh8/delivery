@@ -9,6 +9,7 @@ import 'package:delivery/pages/transactions_page.dart';
 import 'package:delivery/pages/messages_page.dart';
 import 'package:delivery/pages/profile_page.dart';
 import 'package:delivery/services/order_service.dart';
+import 'package:delivery/services/outbox.dart';
 import 'package:delivery/services/rider_service.dart';
 import 'package:delivery/services/run_service.dart';
 import 'package:delivery/services/tracking_service.dart';
@@ -18,6 +19,7 @@ import 'package:delivery/widgets/availability_selector.dart';
 import 'package:delivery/widgets/rider_details.dart';
 import 'package:delivery/widgets/location_explainer.dart';
 import 'package:delivery/widgets/run_card.dart';
+import 'package:delivery/widgets/sync_status.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -54,6 +56,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _loadRuns();
     _loadProfile();
     WidgetsBinding.instance.addObserver(this);
+    Outbox.instance
+      ..onJobsChanged = _refreshData
+      ..load();
     TrackingService.instance
       ..onJobsChanged = _refreshData
       ..addListener(_onTracking);
@@ -66,7 +71,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Back from Settings: permission or location services may have changed.
-    if (state == AppLifecycleState.resumed) TrackingService.instance.recheck();
+    if (state == AppLifecycleState.resumed) {
+      TrackingService.instance.recheck();
+      Outbox.instance.sync(); // a good moment to send anything queued
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -103,6 +111,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Outbox.instance.onJobsChanged = null;
     TrackingService.instance
       ..removeListener(_onTracking)
       ..onJobsChanged = null;
@@ -119,6 +128,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         title: const Text('Delivery Trips Dashboard'),
         centerTitle: true,
         actions: [
+          SyncChip(outbox: Outbox.instance),
           if (TrackingService.instance.sharing)
             IconButton(
               key: const Key('tracking-indicator'),
@@ -339,6 +349,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Reloads jobs, runs and availability; the refresh spinner stays until
   /// all of them finish.
   Future<void> _refreshData() async {
+    // Send queued actions first so the lists show the server's view.
+    await Outbox.instance.sync();
+    if (!mounted) return;
     final orders = OrderService.getAssignedOrders();
     setState(() => _ordersFuture = orders);
     await Future.wait<Object?>([
